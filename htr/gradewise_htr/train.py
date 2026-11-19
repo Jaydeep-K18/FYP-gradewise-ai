@@ -26,7 +26,7 @@ import torch
 from torch.utils.data import DataLoader
 from transformers import TrOCRProcessor, VisionEncoderDecoderModel, get_linear_schedule_with_warmup
 
-from .data import Augment, LineDataset, collate, load_gray, read_manifest
+from .data import Augment, LineDataset, StrongAugment, collate, load_gray, read_manifest
 from .metrics import Sample, cer_wer
 from .recognize import Recognizer
 
@@ -90,6 +90,7 @@ def main():
     ap.add_argument("--weight-decay", type=float, default=0.01)
     ap.add_argument("--label-smoothing", type=float, default=0.0)
     ap.add_argument("--no-augment", action="store_true")
+    ap.add_argument("--augment", choices=["mild", "strong"], default="mild")
     ap.add_argument("--eval-every", type=int, default=0, help="optimizer steps; 0 = once per epoch")
     ap.add_argument("--val-limit", type=int, default=0)
     ap.add_argument("--limit-train", type=int, default=0)
@@ -127,7 +128,8 @@ def main():
     device = torch.device(a.device)
     model.to(device).train()
 
-    ds = LineDataset(train_items, processor, augment=None if a.no_augment else Augment(seed=a.seed))
+    aug = None if a.no_augment else (StrongAugment(seed=a.seed) if a.augment == "strong" else Augment(seed=a.seed))
+    ds = LineDataset(train_items, processor, augment=aug)
     dl = DataLoader(ds, batch_size=a.batch_size, shuffle=True, collate_fn=collate, num_workers=a.workers,
                     generator=torch.Generator().manual_seed(a.seed), drop_last=False)
     steps_per_epoch = math.ceil(len(dl) / a.grad_accum)

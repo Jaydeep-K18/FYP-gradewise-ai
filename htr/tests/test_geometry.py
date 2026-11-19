@@ -47,3 +47,53 @@ def test_calibrated_confidence_uses_fitted_logistic(tmp_path):
     cal = Calibrator(str(tmp_path))
     assert cal.calibrated and cal.low_threshold == 0.7
     assert math.isclose(cal(-0.1, 0.5, 20), 1 / (1 + math.exp(-(0.5 + 2 * -0.1 + 0.5))))
+
+
+def test_cascade_keeps_the_more_confident_reading_and_fast_wins_ties():
+    from gradewise_htr.cascade import choose
+    fast, main = {"hyp": "a"}, {"hyp": "b"}
+    assert choose(fast, 0.4, main, 0.7)[2] == "main"
+    assert choose(fast, 0.7, main, 0.4)[2] == "fast"
+    assert choose(fast, 0.5, main, 0.5)[2] == "fast"
+    assert choose(fast, 0.5, None, None)[2] == "fast"
+
+
+def test_service_cascade_rereads_only_uncertain_lines(monkeypatch, tmp_path):
+    from gradewise_htr import service
+
+    class Rec:
+        def __init__(self, version, p):  # p: line id -> geometric-mean token probability
+            self.version, self.p, self.seen = version, p, []
+
+        def recognize(self, images, batch_size=8):
+            self.seen += images
+            return [{"text": f"{self.version}-{i}", "mean_logprob": math.log(self.p[i]), "min_prob": 0.5} for i in images]
+
+    fast = Rec("small", {0: 0.95, 1: 0.5, 2: 0.6})
+    main = Rec("base", {1: 0.8, 2: 0.3})
+    cal = Calibrator(str(tmp_path))  # uncalibrated: confidence = exp(mean_logprob)
+    monkeypatch.setattr(service, "_get", lambda: ((main, cal), (fast, cal)))
+    monkeypatch.setattr(service, "CASCADE_T", 0.9)
+    out = service.recognise_lines([0, 1, 2])
+    assert main.seen == [1, 2]  # the confident line is not re-read
+    assert [o[0]["text"] for o in out] == ["small-0", "base-1", "small-2"]  # more confident reading wins
+    assert [o[3] for o in out] == ["small", "base", "small"]
+
+
+def test_vertical_rule_mask_finds_tilted_margin_line_not_short_strokes():
+    import cv2
+    import numpy as np
+    from gradewise_htr.preprocess import vertical_rule_mask
+    ink = np.zeros((1600, 800), np.uint8)
+    cv2.line(ink, (200, 50), (215, 1550), 255, 2)   # margin line leaning ~0.6 degrees
+    cv2.line(ink, (500, 400), (500, 460), 255, 2)   # a 60 px handwriting stroke
+    m = vertical_rule_mask(ink) > 0
+    assert m[800, 205:212].any()
+    assert not m[420, 495:506].any()
+
+
+def test_wise_selection_prefers_larger_alpha_within_tolerance():
+    from gradewise_htr.select_wise import choose
+    assert choose({"0.50": 0.1096, "0.75": 0.1054, "1.00": 0.1226}) == "0.75"
+    assert choose({"0.50": 0.1050, "0.75": 0.1065}) == "0.75"   # 0.15 pts apart: tie -> larger alpha
+    assert choose({"0.50": 0.1000, "0.75": 0.1030}) == "0.50"   # 0.3 pts apart: lower score wins

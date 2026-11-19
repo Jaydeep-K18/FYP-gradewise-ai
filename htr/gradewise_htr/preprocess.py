@@ -47,9 +47,18 @@ def rule_mask(ink: np.ndarray, line_height: float = 40.0) -> np.ndarray:
     m = np.zeros_like(ink)
     for a in range(-5, 6):
         m = cv2.bitwise_or(m, cv2.morphologyEx(ink, cv2.MORPH_OPEN, _line_kernel(length, a)))
-    vert = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(60, h // 12))))
-    m = cv2.bitwise_or(m, vert)
+    m = cv2.bitwise_or(m, vertical_rule_mask(ink))
     return cv2.dilate(m, np.ones((3, 1), np.uint8))
+
+
+def vertical_rule_mask(ink: np.ndarray) -> np.ndarray:
+    """Long straight vertical strokes: notebook margin lines, which lean by a degree or two in
+    phone photos. Handwriting has no straight vertical stroke this long (1/16 of the page)."""
+    vlen = int(max(60, ink.shape[0] // 16))
+    m = np.zeros_like(ink)
+    for a in (-2, -1, 0, 1, 2):
+        m = cv2.bitwise_or(m, cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ascontiguousarray(_line_kernel(vlen, a).T)))
+    return cv2.dilate(m, np.ones((1, 5), np.uint8))
 
 
 def rotate(img: np.ndarray, angle_deg: float, border: int = 255) -> np.ndarray:

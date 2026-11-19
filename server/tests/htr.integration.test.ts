@@ -21,9 +21,11 @@ const H = { 'X-Requested-With': 'gradewise' };
 const PORT = 18100;
 
 const serviceLines = [
+  { index: 0, box: [10, 60, 30, 300], text: 'Date', meanLogprob: -0.1, minProb: 0.9, confidence: 0.9, lowConfidence: false, flags: [] },
   { index: 1, box: [80, 60, 110, 900], text: 'Q1 Plants use sunlight to make', meanLogprob: -0.05, minProb: 0.8, confidence: 0.95, lowConfidence: false, flags: [] },
   { index: 2, box: [115, 60, 145, 900], text: 'glucose from water and carbon dioxide', meanLogprob: -0.9, minProb: 0.1, confidence: 0.41, lowConfidence: true, flags: [] },
   { index: 3, box: [300, 60, 330, 600], text: 'Q2 Mitochondria', meanLogprob: -0.02, minProb: 0.9, confidence: 0.98, lowConfidence: false, flags: [] },
+  { index: 4, box: [340, 60, 370, 600], text: 'xq vlorp dnn', meanLogprob: -3.5, minProb: 0.01, confidence: 0.05, lowConfidence: true, flags: [] },
 ];
 
 let stub: Server;
@@ -84,7 +86,7 @@ beforeAll(async () => {
     req.on('end', () => {
       received.push({ contentType: req.headers['content-type'] ?? '', bytes: Buffer.concat(chunks).length });
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ model: 'gw-test-model', calibrated: false, lowThreshold: 0.6, pages: [{ page: 1, width: 1000, height: 1400, skewDeg: 0.5, figures: 0, seconds: 1, lines: serviceLines }] }));
+      res.end(JSON.stringify({ model: 'gw-test-model', calibrated: false, lowThreshold: 0.6, pages: [{ page: 1, width: 1000, height: 1400, skewDeg: 0.5, figures: 0, inkCoverage: 0.78, seconds: 1, lines: serviceLines }] }));
     });
   });
   await new Promise<void>((r) => stub.listen(PORT, '127.0.0.1', r));
@@ -131,11 +133,19 @@ describe('HTR transcription path', () => {
     expect(a1.lines).toHaveLength(2);
     expect(a1.recognition).toMatchObject({ engine: 'htr', lowConfidenceLines: 1, calibrated: false, minConfidence: 0.41 });
     expect(a1.regions).toEqual([{ page: 1, box: [80, 60, 145, 900] }]);
-    expect(a2).toMatchObject({ found: true, text: 'Mitochondria', legibility: 'clear' });
+    // A very-low-confidence line reaches the grader as [illegible]; its raw reading stays in `lines`. "Date" is page furniture.
+    expect(a2).toMatchObject({ found: true, text: 'Mitochondria\n[illegible]', legibility: 'partly_legible', illegibleSpans: 1 });
+    expect(a2.lines.map((l: { text: string }) => l.text)).toEqual(['Q2 Mitochondria', 'xq vlorp dnn']);
+    expect(detail.extraction.unassignedText).toBe('');
+    // 22% of the ink on the page was not placed in any line: the teacher is told.
+    expect(detail.extraction.pageQuality[0].issues).toContain('about 22% of the writing on this page was not read; check the scan');
+    expect(detail.extraction.stats).toMatchObject({ pages: 1, lines: 5, furnitureLines: 1, unassignedLines: 0, illegibleLines: 1, answersFound: 2 });
 
     const evals = detail.evaluations;
     const q1 = evals.find((e: { questionLabel: string }) => e.questionLabel === 'Q1');
     expect(q1.review.reasons.map((r: { code: string }) => r.code)).toContain('LOW_RECOGNITION_CONFIDENCE');
+    expect(q1.review.reasons.map((r: { code: string }) => r.code)).toContain('WRITING_NOT_READ');
+    expect(detail.extraction.pageQuality[0].unreadWriting).toBeCloseTo(0.22);
     expect(q1.review.signals).toMatchObject({ lowConfidenceLines: 1, recognitionMinConfidence: 0.41 });
     expect(q1.decision.status).toBe('pending');
   });

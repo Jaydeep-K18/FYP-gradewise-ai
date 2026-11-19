@@ -30,6 +30,7 @@ import numpy as np
 import pyarrow.parquet as pq
 from PIL import Image, ImageOps
 
+from .cascade import Calibration, choose
 from .metrics import Sample, cer_wer
 from .pages import TARGET_LONG_SIDE
 from .recognize import Recognizer
@@ -78,8 +79,27 @@ def main():
                     help="val = the GNHK validation pages (use for tuning the segmenter)")
     ap.add_argument("--segmentation-only", action="store_true")
     ap.add_argument("--exclude", default="", help="comma list of page files seen during development")
+    ap.add_argument("--fast-model", default=None, help="cascade: read every line with this model first")
+    ap.add_argument("--cascade-threshold", type=float, default=0.9)
     a = ap.parse_args()
     rec = None if a.segmentation_only else Recognizer(a.model)
+    fast = Recognizer(a.fast_model) if (a.fast_model and rec) else None
+    cal_main, cal_fast = Calibration(a.model or "."), Calibration(a.fast_model or ".")
+    main_calls = total_lines = 0
+
+    def read(images):
+        """Texts for line images: one model, or the small->base cascade used by htr-service."""
+        nonlocal main_calls, total_lines
+        total_lines += len(images)
+        if not fast:
+            return [x["text"] for x in rec.recognize(images)]
+        conf = lambda c, r: c(r["mean_logprob"], r["min_prob"], len(r["text"]))
+        res = fast.recognize(images)
+        need = [i for i, r in enumerate(res) if conf(cal_fast, r) < a.cascade_threshold]
+        main_calls += len(need)
+        for i, r in zip(need, rec.recognize([images[i] for i in need]) if need else []):
+            res[i] = choose(res[i], conf(cal_fast, res[i]), r, conf(cal_main, r))[0]
+        return [r["text"] for r in res]
     rows = []
     if a.split == "test":
         for f in sorted(Path(a.src).glob("test-*.parquet")):
@@ -95,7 +115,7 @@ def main():
     if a.pages:
         rows = random.Random(a.seed).sample(rows, min(a.pages, len(rows)))
     det_tp = det_gt = det_pred = det_pred_matched = 0
-    samples, per_page = [], []
+    samples, per_page, coverages = [], [], []
     t0 = time.time()
     for k, r in enumerate(rows):
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(r["image"]["bytes"]))).convert("RGB")
@@ -105,7 +125,8 @@ def main():
         sp = segment_page(np.asarray(img))
         H, W = sp.rgb.shape[:2]
         preds = [to_original(l.box, sp.skew_deg, W, H) for l in sp.lines]
-        texts = [x["text"] for x in rec.recognize([l.image for l in sp.lines])] if (sp.lines and rec) else [""] * len(sp.lines)
+        texts = read([l.image for l in sp.lines]) if (sp.lines and rec) else [""] * len(sp.lines)
+        coverages.append(getattr(sp, "ink_coverage", None))
         det_pred += len(preds)
         det_pred_matched += sum(any(iou(p, g["box"]) >= 0.5 for g in gts) for p in preds)
         page_s = []
@@ -123,7 +144,10 @@ def main():
                          "cer": cer_wer(page_s)[0] if page_s else None})
         print(f"{k + 1}/{len(rows)} {r['filename']} gt={len(page_s)} pred={len(preds)} {time.time() - t0:.0f}s", flush=True)
     cer, wer = cer_wer(samples, "strict"); ccer, cwer = cer_wer(samples, "content")
-    out = {"name": a.name, "model": rec.version if rec else None, "split": a.split, "excluded_pages": sorted(excluded), "pages": len(rows), "clean_gt_lines": det_gt,
+    cov = [c for c in coverages if c is not None]
+    model = (f"cascade[{fast.version}>{rec.version}@{a.cascade_threshold}]" if fast else rec.version) if rec else None
+    out = {"name": a.name, "model": model, "main_model_share": (main_calls / total_lines) if (fast and total_lines) else None,
+           "mean_ink_coverage": float(np.mean(cov)) if cov else None, "split": a.split, "excluded_pages": sorted(excluded), "pages": len(rows), "clean_gt_lines": det_gt,
            "pred_lines": det_pred, "detection_recall_iou50": det_tp / max(det_gt, 1),
            "detection_precision_iou50": det_pred_matched / max(det_pred, 1),
            "e2e_strict": {"cer": cer, "wer": wer}, "e2e_content": {"cer": ccer, "wer": cwer},

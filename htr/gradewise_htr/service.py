@@ -13,6 +13,8 @@ Environment:
   HTR_SERVICE_TOKEN  optional shared secret expected in header X-HTR-Token
   HTR_MAX_MB         upload limit (default 25)
   HTR_QUANTIZE       1 = dynamic int8 quantisation (only if measured not to hurt CER)
+  HTR_FAST_MODEL     first-pass model for the cascade (default models/small; "none" disables)
+  HTR_CASCADE_THRESHOLD  re-read lines below this fast-model confidence with HTR_MODEL (default 0.8)
 """
 from __future__ import annotations
 
@@ -37,6 +39,13 @@ MODEL = os.environ.get("HTR_MODEL") or (str(_default) if (_default / "config.jso
 TOKEN = os.environ.get("HTR_SERVICE_TOKEN", "")
 QUANTIZE = os.environ.get("HTR_QUANTIZE", "0") == "1"
 MAX_BYTES = int(float(os.environ.get("HTR_MAX_MB", "25")) * 1024 * 1024)
+# Two-model cascade (chosen on GNHK validation): the fast model reads every line; the main model
+# re-reads lines where the fast model's calibrated confidence is below the threshold, and the more
+# confident reading wins. Disable with HTR_FAST_MODEL=none.
+_fast_default = HERE / "models" / "small"
+FAST = os.environ.get("HTR_FAST_MODEL") or (str(_fast_default) if (_fast_default / "config.json").exists() else "")
+FAST = "" if FAST.lower() == "none" else FAST
+CASCADE_T = float(os.environ.get("HTR_CASCADE_THRESHOLD", "0.8"))
 
 app = FastAPI(title="GradeWise htr-service", version="0.1.0")
 _lock = threading.Lock()
@@ -68,10 +77,33 @@ class Calibrator:
 
 
 def _get():
-    if "rec" not in _state:
-        _state["rec"] = Recognizer(MODEL, quantize=QUANTIZE)
-        _state["cal"] = Calibrator(MODEL)
-    return _state["rec"], _state["cal"]
+    if "main" not in _state:
+        _state["main"] = (Recognizer(MODEL, quantize=QUANTIZE), Calibrator(MODEL))
+        same = FAST and Path(FAST).resolve() == Path(MODEL).resolve()
+        _state["fast"] = (Recognizer(FAST, quantize=QUANTIZE), Calibrator(FAST)) if FAST and not same else None
+    return _state["main"], _state["fast"]
+
+
+def model_version() -> str:
+    (rm, _), fast = _get()
+    return f"cascade[{fast[0].version}>{rm.version}@{CASCADE_T}]" if fast else rm.version
+
+
+def recognise_lines(images: list) -> list[tuple[dict, float, "Calibrator", str]]:
+    """(result, calibrated confidence, calibrator used, model version) per line image."""
+    (rm, cm), fast = _get()
+    conf = lambda cal, r: cal(r["mean_logprob"], r["min_prob"], len(r["text"]))
+    if not fast:
+        return [(r, conf(cm, r), cm, rm.version) for r in rm.recognize(images, batch_size=8)]
+    rf, cf = fast
+    out = [(r, conf(cf, r), cf, rf.version) for r in rf.recognize(images, batch_size=8)]
+    need = [i for i, o in enumerate(out) if o[1] < CASCADE_T]
+    if need:
+        for i, r in zip(need, rm.recognize([images[i] for i in need], batch_size=8)):
+            c = conf(cm, r)
+            if c > out[i][1]:
+                out[i] = (r, c, cm, rm.version)
+    return out
 
 
 def _to_original(box, skew: float, w: int, h: int) -> list[int]:
@@ -88,8 +120,8 @@ def _to_original(box, skew: float, w: int, h: int) -> list[int]:
 
 @app.get("/health")
 def health():
-    rec, cal = _get()
-    return {"status": "ok", "model": rec.version, "calibrated": cal.calibrated}
+    (_, cm), fast = _get()
+    return {"status": "ok", "model": model_version(), "calibrated": cm.calibrated and (fast is None or fast[1].calibrated)}
 
 
 @app.post("/v1/transcribe")
@@ -103,24 +135,24 @@ def transcribe(file: UploadFile = File(...), x_htr_token: str | None = Header(de
         pages = load_pages(data, file.filename or "upload")
     except Exception as e:  # noqa: BLE001 - report unreadable uploads as a client error
         raise HTTPException(422, f"cannot read document: {e}") from e
-    rec, cal = _get()
+    (_, cm), fast = _get()
     out_pages = []
     with _lock:
         for pg in pages:
             t0 = time.perf_counter()
             sp = segment_page(pg.rgb)
             h, w = sp.rgb.shape[:2]
-            results = rec.recognize([ln.image for ln in sp.lines], batch_size=8) if sp.lines else []
+            results = recognise_lines([ln.image for ln in sp.lines]) if sp.lines else []
             lines = []
-            for ln, r in zip(sp.lines, results):
-                conf = cal(r["mean_logprob"], r["min_prob"], len(r["text"]))
+            for ln, (r, conf, cal, version) in zip(sp.lines, results):
                 lines.append({
                     "index": ln.index, "box": _to_original(ln.box, sp.skew_deg, w, h), "text": r["text"],
                     "meanLogprob": round(r["mean_logprob"], 4), "minProb": round(r["min_prob"], 4),
                     "confidence": round(conf, 4), "lowConfidence": conf < cal.low_threshold, "flags": ln.flags,
+                    "model": version,
                 })
             out_pages.append({"page": pg.number, "width": w, "height": h, "skewDeg": round(sp.skew_deg, 2),
-                              "figures": len(sp.figures), "seconds": round(time.perf_counter() - t0, 2),
+                              "figures": len(sp.figures), "inkCoverage": sp.ink_coverage, "seconds": round(time.perf_counter() - t0, 2),
                               "lines": lines})
-    return {"model": rec.version, "calibrated": cal.calibrated, "lowThreshold": cal.low_threshold,
-            "pages": out_pages}
+    return {"model": model_version(), "calibrated": cm.calibrated and (fast is None or fast[1].calibrated),
+            "lowThreshold": cm.low_threshold, "pages": out_pages}

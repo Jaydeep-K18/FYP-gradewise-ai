@@ -67,6 +67,7 @@ const STAGE: Record<ReviewReasonCode, ReviewReason['stage']> = {
   ANSWER_NOT_FOUND: 'extraction',
   QUESTION_MATCH_INFERRED: 'extraction',
   PAGE_QUALITY_POOR: 'extraction',
+  WRITING_NOT_READ: 'extraction',
   EVIDENCE_NOT_IN_ANSWER: 'grading',
   EVIDENCE_MISSING: 'grading',
   GRADING_RUNS_DISAGREE: 'grading',
@@ -131,6 +132,17 @@ export function routeReview(input: RoutingInput): RoutingResult {
     if (poorPages.length > 0) {
       const issues = [...new Set(poorPages.flatMap((p) => p.issues))].slice(0, 3).join(', ');
       add('PAGE_QUALITY_POOR', 'recommended', `Poor scan quality on page ${poorPages.map((p) => p.page).join(', ')}${issues ? ` (${issues})` : ''}.`);
+    }
+    // The segmenter saw writing on these pages that did not end up in any recognised line: part of
+    // this answer may be missing from the transcript. Which answer it belongs to is unknown, so every
+    // answer on the page is flagged.
+    const unread = input.pageQuality.filter((p) => p.unreadWriting != null && answer.pages.includes(p.page));
+    if (unread.length > 0) {
+      add(
+        'WRITING_NOT_READ',
+        'recommended',
+        `Some writing was not placed in any recognised line (${unread.map((p) => `about ${Math.round((p.unreadWriting ?? 0) * 100)}% of page ${p.page}`).join(', ')}). Check the scan for text missing from the transcript.`,
+      );
     }
   }
 

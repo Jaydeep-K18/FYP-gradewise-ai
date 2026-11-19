@@ -98,6 +98,49 @@ class Augment:
         return g
 
 
+class StrongAugment(Augment):
+    """Stronger, still label-preserving distortions aimed at unseen writers: everything in
+    Augment with wider ranges, plus elastic stroke distortion (smooth random displacement
+    field), random stroke thickness changes and paper-texture noise."""
+
+    def __call__(self, g: np.ndarray) -> np.ndarray:
+        r = self.rng
+        if r.random() > self.p:
+            return g
+        h, w = g.shape
+        shear = r.uniform(-0.5, 0.5)
+        ang = math.radians(r.uniform(-3.0, 3.0))
+        sx, sy = r.uniform(0.8, 1.2), r.uniform(0.85, 1.15)
+        m = np.array([[sx * math.cos(ang), -math.sin(ang) + shear, 0],
+                      [math.sin(ang), sy * math.cos(ang), 0]], np.float32)
+        corners = np.array([[0, 0, 1], [w, 0, 1], [0, h, 1], [w, h, 1]], np.float32) @ m.T
+        mn = corners.min(0); mx = corners.max(0)
+        m[:, 2] -= mn
+        g = cv2.warpAffine(g, m, (int(mx[0] - mn[0]) + 1, int(mx[1] - mn[1]) + 1),
+                           flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=255)
+        if r.random() < 0.5:  # elastic distortion: smooth displacement, amplitude ~1-3% of line height
+            hh, ww = g.shape
+            rs = np.random.default_rng(r.randrange(1 << 30))
+            amp = r.uniform(0.01, 0.03) * hh * 4
+            sigma = max(4.0, hh / 6)
+            dx = cv2.GaussianBlur(rs.uniform(-1, 1, (hh, ww)).astype(np.float32), (0, 0), sigma) * amp
+            dy = cv2.GaussianBlur(rs.uniform(-1, 1, (hh, ww)).astype(np.float32), (0, 0), sigma) * amp
+            gx, gy = np.meshgrid(np.arange(ww, dtype=np.float32), np.arange(hh, dtype=np.float32))
+            g = cv2.remap(g, gx + dx, gy + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=255)
+        if r.random() < 0.4:
+            k = np.ones((2, 2) if r.random() < 0.7 else (3, 3), np.uint8)
+            g = cv2.erode(g, k) if r.random() < 0.5 else cv2.dilate(g, k)
+        if r.random() < 0.3:
+            g = cv2.GaussianBlur(g, (3, 3), r.uniform(0.3, 1.2))
+        if r.random() < 0.6:
+            a, b = r.uniform(0.6, 1.2), r.uniform(-35, 35)
+            g = np.clip(g.astype(np.float32) * a + b + (255 - 255 * a) * 0.5, 0, 255).astype(np.uint8)
+        if r.random() < 0.3:
+            n = np.random.default_rng(r.randrange(1 << 30)).normal(0, r.uniform(3, 12), g.shape)
+            g = np.clip(g + n, 0, 255).astype(np.uint8)
+        return g
+
+
 class LineDataset(Dataset):
     def __init__(self, items: list[Item], processor, max_target_len: int = 128, augment: Augment | None = None):
         self.items = items

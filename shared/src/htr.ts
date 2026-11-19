@@ -179,6 +179,8 @@ export const HtrModelStatusSchema = z.object({
   engine: z.enum(['htr', 'gemini-vision']),
   service: z.object({ online: z.boolean(), model: z.string().nullable(), calibrated: z.boolean().nullable() }),
   card: HtrModelCardSchema.nullable(),
+  /** First-pass model of the small→base cascade, when one is deployed. */
+  fastCard: HtrModelCardSchema.nullable().optional(),
   verifiedLines: z.number(),
 });
 export type HtrModelStatus = z.infer<typeof HtrModelStatusSchema>;

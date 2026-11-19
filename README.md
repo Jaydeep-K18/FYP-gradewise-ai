@@ -2,7 +2,7 @@
 
 AI-powered, human-in-the-loop answer sheet evaluation assistant. Teachers define an assessment with a criterion-level rubric, upload scanned handwritten answer sheets, and review AI-suggested marks beside the original scan. **The AI only suggests; a mark is final only after the teacher approves, edits or replaces it.**
 
-Handwriting is read by **our own fine-tuned handwriting recognition model** (TrOCR-small, trained on public and contributed line-level data) running in a CPU inference service. A language model (Gemini) only grades the resulting *text* against the rubric. See [htr/README.md](htr/README.md) and [docs/research/htr-experiments.md](docs/research/htr-experiments.md).
+Handwriting is read by **our own fine-tuned handwriting recognition models** (TrOCR-small and TrOCR-base, fine-tuned on public line-level data, made robust to new writers by weight interpolation, and run as a confidence-based cascade) in a CPU inference service. A language model (Gemini) only grades the resulting *text* against the rubric. See [htr/README.md](htr/README.md) and [docs/research/htr-experiments.md](docs/research/htr-experiments.md).
 
 - Project instructions: [CLAUDE.md](CLAUDE.md)
 - Current status and next steps: [docs/STATUS.md](docs/STATUS.md)

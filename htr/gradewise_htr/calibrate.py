@@ -60,24 +60,35 @@ def risk_coverage(p, y):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--val", required=True); ap.add_argument("--test", required=True)
+    ap.add_argument("--val", required=True)
+    ap.add_argument("--test", default=None, help="held-out predictions for the report (the fit never uses them)")
     ap.add_argument("--model-dir", required=True); ap.add_argument("--max-bad-rate", type=float, default=0.10)
     a = ap.parse_args()
-    Xv, yv = load(a.val); Xt, yt = load(a.test)
+    Xv, yv = load(a.val)
     lr = LogisticRegression(C=1.0, max_iter=1000).fit(Xv, yv)
-    pv, pt = lr.predict_proba(Xv)[:, 1], lr.predict_proba(Xt)[:, 1]
+    pv = lr.predict_proba(Xv)[:, 1]
     # threshold on validation
     t_best = 1.0
     for t in np.unique(np.round(pv, 4))[::-1]:
         keep = pv >= t
         if keep.sum() >= 10 and 1 - yv[keep].mean() <= a.max_bad_rate:
             t_best = float(t)
+    report = test_report(lr, a.test, t_best, len(yv)) if a.test else {"val_lines": int(len(yv)), "test": None}
+    cal = {"type": "logistic", "features": FEATURES, "coef": lr.coef_[0].tolist(), "intercept": float(lr.intercept_[0]),
+           "lowThreshold": t_best, "fitOn": a.val, "report": report}
+    Path(a.model_dir, "calibration.json").write_text(json.dumps(cal, indent=2))
+    print(json.dumps(report, indent=2))
+
+
+def test_report(lr, test_path: str, t_best: float, n_val: int) -> dict:
+    Xt, yt = load(test_path)
+    pt = lr.predict_proba(Xt)[:, 1]
     keep_t = pt >= t_best
     raw_t = np.exp(Xt[:, 0])
     aurc, _ = risk_coverage(pt, yt)
-    report = {
+    return {
         "target": "P(line strict CER <= 10%)", "features": FEATURES,
-        "val_lines": int(len(yv)), "test_lines": int(len(yt)),
+        "val_lines": int(n_val), "test_lines": int(len(yt)),
         "test_reliable_rate": float(yt.mean()),
         "test": {
             "auroc_calibrated": auroc(pt, yt), "auroc_raw_geomean_prob": auroc(raw_t, yt),
@@ -88,10 +99,6 @@ def main():
             "bad_rate_below_threshold": float(1 - yt[~keep_t].mean()) if (~keep_t).any() else None,
         },
     }
-    cal = {"type": "logistic", "features": FEATURES, "coef": lr.coef_[0].tolist(), "intercept": float(lr.intercept_[0]),
-           "lowThreshold": t_best, "fitOn": a.val, "report": report}
-    Path(a.model_dir, "calibration.json").write_text(json.dumps(cal, indent=2))
-    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

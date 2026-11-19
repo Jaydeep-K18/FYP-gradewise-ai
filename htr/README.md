@@ -4,7 +4,8 @@ The project's own handwriting recognition model (HTR), trained and evaluated on 
 
 ```
 scan (PDF/image) → pages → deskew + illumination flattening → text-line segmentation
-   → fine-tuned TrOCR-small (CPU) → lines + confidence → GradeWise (question association,
+   → fine-tuned TrOCR cascade (small reads every line, base re-reads uncertain ones; CPU)
+   → lines + calibrated confidence + ink coverage → GradeWise (question association,
    rubric grading on TEXT only, review routing, teacher approval)
 ```
 
@@ -22,7 +23,11 @@ scan (PDF/image) → pages → deskew + illumination flattening → text-line se
 | `gradewise_htr/calibrate.py` | calibrated line confidence + low-confidence threshold for review routing |
 | `gradewise_htr/experiment.py` | leave-one-writer-out experiment on verified contributor lines |
 | `gradewise_htr/bundle.py`, `notebooks/train_colab.ipynb` | GPU training on Colab/Kaggle |
-| `gradewise_htr/service.py` | `htr-service` (FastAPI) used by the GradeWise worker |
+| `gradewise_htr/service.py` | `htr-service` (FastAPI) used by the GradeWise worker; runs the small→base cascade |
+| `gradewise_htr/cascade.py` | the cascade rule, and an offline tool to score it from saved predictions |
+| `gradewise_htr/wise.py` | WiSE-FT weight interpolation between a pretrained and a fine-tuned checkpoint (no training) |
+| `gradewise_htr/cvl.py`, `remotezip.py` | external unseen-writer benchmark: a seeded sample of CVL lines fetched by HTTP range requests |
+| `gradewise_htr/eval_pipeline.py` | end-to-end page evaluation (segmentation + recognition, optional cascade, ink coverage) |
 
 ## Setup (Windows, CPU)
 

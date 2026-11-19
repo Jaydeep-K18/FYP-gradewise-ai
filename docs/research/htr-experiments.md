@@ -35,6 +35,42 @@ Error breakdown on 25 validation pages:
 
 The chain-merging step (joining margin labels such as "Q." to their line) was added after looking at 2 GNHK test pages (eng_EU_048, eng_EU_094) during development. It was then checked on validation. Those 2 pages are excluded from every end-to-end test sample (`--exclude`).
 
+## S2 — segmentation of ruled notebook pages (2026-11-19)
+
+**How it was found.** On the contributors' notebook pages, the model drafts showed whole words missing: "Explain Modulation and Multiplexing" was read as "explain". The cause was the **segmenter**, not the recogniser: complete lines read well (0.98 confidence), but many lines were cut into fragments or lost. A debug overlay of one W001 page showed about 920 ink components that belonged to no line.
+
+**Causes and changes** (`segment.py`, `preprocess.py`):
+1. A detector box taller than 2.6 line heights was discarded as "several lines merged". This dropped large or slanted titles. Now a box is kept if it is wide (width > 3 × height and height < 4 line heights).
+2. The vertical margin line leans slightly in phone photos, so it was not removed. Margin labels such as "Q4)" and "Ans)" touched it, merged into one tall component, and were discarded. Now vertical rules are removed at ±2°, rule remnants are classed as rules, and the margin line is whitened inside line crops (it was read as "1" or "|").
+3. Words the detector missed in the middle or at the end of a row became separate fragment lines. Now ink assignment runs in **two passes**: leftover ink is clustered, a cluster inside an existing row joins that row, and other clusters may extend a row across a short gap (≤ 2.5 line heights; detector-found boxes keep 6). Clusters at the page border or mostly dark are dropped, as before.
+4. **Ink coverage** is now reported per page: the share of the page's text ink (excluding rules, figures and specks) that ended up in a returned line. It is a label-free signal that writing was seen but not read, and it drives a page-quality flag in the app.
+
+**Development data:**
+- 9 contributor pages, 3 per writer, for qualitative inspection (document/page: Da88efde7c2/3, D65a2cdb283/1, D77a6a77aef/5 for W001; D2ef97fedd4/1, D6111bef899/3, D82907b96fe/2 for W002; D332527c0e7/2, D4bf3b17e09/4, Df83c400d06/6 for W003). These pages have no ground truth yet.
+- 2 GNHK validation pages (eng_NA_122, a diagram; eng_NA_040, a note on a wooden table). Change 3's limits were set after these two pages regressed in a first version.
+- No test page was looked at.
+
+**Validation results** (GNHK val, 52 pages, 474 clean lines; recognition by E1-GPU small for all rows):
+
+| Segmenter | Predicted lines | Recall | Precision | End-to-end strict CER | Content CER |
+|---|---|---|---|---|---|
+| previous (S, kept variant) | 755 | 73.4% | 59.2% | 22.1% | 18.7% |
+| two-pass, first version | 655 | 71.9% | 68.4% | 22.3% | 18.7% |
+| **two-pass, final** | 672 | **75.9%** | **69.8%** | **21.5%** | **18.1%** |
+
+Per page, the final version is better on 13 of 52 pages and worse on 17 (by more than 0.5 points); the total improves because the gains are larger. Mean ink coverage is 0.894.
+
+On the 9 contributor development pages there is no ground truth. The share of their text ink inside a returned line box rose from 93.1% to 95.6% (first version), and the line count fell from 314 to 265 because fragments were joined. By visual inspection, complete lines replace fragments, for example "Q4) Explain Modulation and Multiplexing" and "Ans) Modulation is the process of placing information". The effect on CER for these writers will only be measurable once their lines are verified.
+
+**Held-out test** (the same 60 GNHK test pages as E5, never looked at; E1-GPU small for both rows):
+
+| Segmenter | Predicted lines | Recall | Precision | End-to-end strict CER | Content CER |
+|---|---|---|---|---|---|
+| previous | 923 | 74.2% | 57.4% | 19.65% | 16.90% |
+| **two-pass, final** | 823 | **76.9%** | **66.5%** | **18.70%** | **15.55%** |
+
+Corpus CER improves by 1.0 point strict and 1.35 points content, and precision by 9 points. The test pages vary a lot, though. On a page-level paired bootstrap (line-weighted, 4,000 resamples), the CER difference is −0.3 points [−2.4, +2.1], so **the CER gain on GNHK is not statistically significant**. 26 pages improve and 23 get worse. Conclusion: the new segmenter is at least as good on GNHK, with clearly fewer fragment lines, and it fixes the failures seen on ruled notebook pages. It is deployed.
+
 ## E1 — TrOCR-small fine-tuned on GNHK (public, CC BY 4.0) — CPU
 
 **Configuration**
@@ -239,6 +275,21 @@ CPU and GPU decoding produced identical text: 200/200 lines for small, 100/100 f
 - Questions 1–3 were located; 4 and 5 were missed because their margin numbers were misread.
 - **Conclusion:** on this writer, both public-data models are inadequate. Fine-tuning on verified contributor lines (E2) is the decisive next experiment.
 
+**Re-run with the improved pipeline** (2026-11-19 evening). Same 2 pages, run through the running app. The new segmenter (S2) and the WiSE cascade (E6, threshold 0.8) were deployed:
+
+| | E4 base, previous segmenter | WiSE cascade, segmenter S2 |
+|---|---|---|
+| Answers located | 3 of 5 | **5 of 5** |
+| Lines (notebook headers removed) | 62 | 58 (3 headers removed) |
+| Low-confidence lines | 56 (90%) | **41 (71%)** |
+| Lines sent to the grader as `[illegible]` | — | 5 |
+
+- Questions 4 and 5 are now found, because their margin numbers stay on the same line as the question text: "4) Explain the workin d on object detection system.", "5 Design a Computer Vision based for violence systems.".
+- Readings are visibly better, but many lines are still wrong ("Spalm ch Base face Recognition System Pipeline"). Every answer is still routed to *required* review, which is the intended behaviour.
+- Neither page triggered the unread-writing flag: ink coverage was ≥ 0.85 on both.
+- This comparison uses model confidence, not CER: these pages have no verified transcription yet.
+- Processing took 809 s, because two evaluation jobs were sharing the CPU. The first attempts failed with "fetch failed": Node's `fetch` aborts any request whose response headers take more than 300 s. The worker now uses `node:http` with `HTR_TIMEOUT_MS` as the only limit (`server/tests/htr.client.test.ts`).
+
 ## E2 — writer-independent adaptation on GradeWise-HW (3 writers)
 
 *Pending.* This needs human-verified transcriptions of the contributors' lines, entered in the app under Handwriting data, plus recorded consent and a release. Command:
@@ -247,6 +298,73 @@ CPU and GPU decoding produced identical text: 200/200 lines for small, 100/100 f
 python -m gradewise_htr.experiment lowo --release data/releases/<name> --init models/runs/e1-gnhk-small/best \
     --replay data/processed/gnhk/manifest.jsonl:train --name e2 --epochs 6
 ```
+
+## E6 — unseen writers: CVL benchmark and WiSE-FT (protocol written 2026-11-19 15:25, before any sweep result)
+
+**Why.** On an external sample of CVL test lines (283 writers never used anywhere; scanned forms), the GNHK-fine-tuned TrOCR-small is *worse* than the pretrained one: content CER 12.7% vs 7.8% (E1-GPU vs pretrained, 566 lines). Fine-tuning on GNHK's phone photos specialised the model and lost some of what it knew about other handwriting. Our users' scans will not all look like GNHK.
+
+**Method.** WiSE-FT weight interpolation (Wortsman et al., CVPR 2022): θ(α) = (1 − α)·θ_pretrained + α·θ_fine-tuned. No training, no new labels. α ∈ {0, 0.25, 0.5, 0.75, 1} (α = 0 is the pretrained model, α = 1 the fine-tuned one). `python -m gradewise_htr.wise`; sweep `htr/wise_sweep.sh`.
+
+**Selection data (validation only).**
+- GNHK val: 474 lines, the fine-tuning domain, strict CER.
+- CVL val: 216 lines, 8 per writer, from the 27 CVL *train-set* writers (`cvl.py --subset trainset`). These writers are disjoint from the 283 CVL test writers, but CVL writers copy the same texts, so CVL val is not text-disjoint from CVL test. Content CER, because CVL labels carry no punctuation.
+
+**Selection rule (fixed now).** Choose the α with the lowest mean of (GNHK-val strict CER, CVL-val content CER). If two α are within 0.2 points of each other, prefer the larger α (closer to the fine-tuned model). The same rule is applied separately to TrOCR-small and TrOCR-base.
+
+**Test.** The chosen α against α = 1, on GNHK test (1,906 lines, strict CER) and CVL test (566 lines, content CER), with paired bootstrap CIs. Neither test set is used for any choice.
+
+**Addendum (16:55, before any base-sweep result).**
+- For TrOCR-base, α = 0 and α = 0.25 are skipped to save CPU time (about 30 min each). On small, both were far worse on GNHK val (32.5% and 19.7%).
+- If WiSE models are adopted, each is re-calibrated on its GNHK-val predictions.
+- The cascade threshold is then re-chosen from {0.6, 0.7, 0.8, 0.9}, using the same averaged validation criterion. Ties within 0.2 points go to the lower threshold, which means fewer base calls and a faster service.
+
+### E6 results
+
+**CVL test: 566 lines, 283 unseen writers, laptop CPU, greedy decoding.** Content CER is the primary metric, because CVL labels have no punctuation.
+
+| Model | Content CER [95% CI] | Content WER | Strict CER |
+|---|---|---|---|
+| TrOCR-small, pretrained | 7.8% | 15.9% | 14.0% |
+| E1-GPU: small fine-tuned on GNHK | 12.7% | 25.1% | 16.0% |
+| TrOCR-base, pretrained | 6.6% | 14.2% | 12.5% |
+| E4: base fine-tuned on GNHK (deployed until now) | 11.0% | 22.8% | 14.5% |
+| cascade E1-GPU → E4 (t = 0.9) | 10.5% | 22.1% | 13.9% |
+| **WiSE small, α = 0.75** | **9.6%** | **19.9%** | 13.5% |
+
+Paired bootstrap on CVL content CER:
+- Fine-tuning on GNHK made both sizes **worse** on these unseen writers: small by 4.9 points [4.1, 5.7], base by 4.3 [3.6, 5.1].
+- The GNHK models specialised to phone photos of in-the-wild notes. CVL is clean, scanned, IAM-like handwriting, which the pretrained TrOCR models were themselves fine-tuned on.
+
+**WiSE-FT, small.**
+- On validation, α = 0.75 was chosen: mean score 10.54. The other α scored 20.12 (α = 0), 13.42 (α = 0.25), 10.96 (α = 0.5) and 12.26 (α = 1).
+- On test, against the fine-tuned E1-GPU:
+  - **CVL content CER −3.05 points [−3.56, −2.54]**, from 12.7% to 9.6%.
+  - GNHK test strict CER −0.18 points [−0.52, +0.14], from 14.2% to 14.1%: no in-domain loss.
+  - GNHK content CER −0.37 points [−0.67, −0.07].
+- Weight interpolation recovers about 60% of what fine-tuning lost on unseen writers, at no cost on GNHK. The interpolated model needs no training and runs at the same speed.
+- Calibration refitted on its GNHK-val predictions, evaluated on test: AUROC 0.886, ECE 0.054, threshold 0.724.
+- Published as `htr/models/small` (`gw-e1gpu-gnhk-small-s2704-wise0.75`).
+
+**WiSE-FT, base.** Validation results (α = 0 and 0.25 skipped, as stated in the addendum):
+
+| α | GNHK val strict CER | CVL val content CER | Mean |
+|---|---|---|---|
+| 0.5 | 11.42% | 6.37% | 8.89 |
+| **0.75** | **9.62%** | **8.40%** | **9.01** |
+| 1 (E4) | 10.38% | 11.53% | 10.95 |
+
+α = 0.5 and 0.75 are 0.12 points apart, inside the 0.2 tie band, so the rule chose the larger α = **0.75**. It is also better than E4 *in-domain* (GNHK val 9.62% vs 10.38%). Calibration was refitted on its GNHK-val predictions (threshold 0.673).
+
+**Cascade threshold for the final pair** (WiSE small → WiSE base), validation:
+
+| Threshold | GNHK val strict CER | CVL val content CER | Mean | Lines re-read by base (GNHK / CVL) |
+|---|---|---|---|---|
+| 0.6 | 9.86% | 8.69% | 9.27 | 43% / 34% |
+| 0.7 | 9.72% | 8.50% | 9.11 | 51% / 47% |
+| **0.8** | **9.49%** | **8.46%** | **8.97** | **66% / 66%** |
+| 0.9 | 9.35% | 8.28% | 8.82 | 85% / 88% |
+
+The rule picked **0.8**, the lowest threshold within 0.2 points of the best. Its accuracy equals the WiSE base model alone on validation (mean 9.01), while the base model runs on only about two thirds of the lines.
 
 ## Limitations to state in the report
 

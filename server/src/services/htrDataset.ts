@@ -405,11 +405,14 @@ export async function modelStatus(): Promise<HtrModelStatus> {
   } catch {
     // offline: reported as such
   }
-  let card: HtrModelStatus['card'] = null;
-  const file = path.join(config.htr.modelDir, 'model_card.json');
-  if (existsSync(file)) {
+  const readCard = async (dir: string): Promise<HtrModelStatus['card']> => {
+    const file = path.join(dir, 'model_card.json');
+    if (!existsSync(file)) return null;
     const parsed = HtrModelCardSchema.safeParse(JSON.parse(await readFile(file, 'utf8')));
-    if (parsed.success) card = parsed.data;
-  }
-  return { engine: config.htr.engine, service, card, verifiedLines: await HtrLine.countDocuments({ status: 'approved' }) };
+    return parsed.success ? parsed.data : null;
+  };
+  const card = await readCard(config.htr.modelDir);
+  // Only describe the fast model when the running service actually uses the cascade.
+  const fastCard = service.model?.startsWith('cascade[') ? await readCard(config.htr.fastModelDir) : null;
+  return { engine: config.htr.engine, service, card, fastCard, verifiedLines: await HtrLine.countDocuments({ status: 'approved' }) };
 }

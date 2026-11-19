@@ -41,6 +41,7 @@ export const ReviewReasonCodeSchema = z.enum([
   'ANSWER_NOT_FOUND',
   'QUESTION_MATCH_INFERRED',
   'PAGE_QUALITY_POOR',
+  'WRITING_NOT_READ',
   // grading stage
   'EVIDENCE_NOT_IN_ANSWER',
   'EVIDENCE_MISSING',
@@ -231,6 +232,7 @@ export const REVIEW_REASON_LABELS: Record<ReviewReasonCode, string> = {
   ANSWER_NOT_FOUND: 'No answer found',
   QUESTION_MATCH_INFERRED: 'Question number not written',
   PAGE_QUALITY_POOR: 'Poor scan quality',
+  WRITING_NOT_READ: 'Some writing on the page was not read',
   EVIDENCE_NOT_IN_ANSWER: 'Quoted evidence not found in answer',
   EVIDENCE_MISSING: 'Marks awarded without evidence',
   GRADING_RUNS_DISAGREE: 'Repeated grading gave different marks',

@@ -167,7 +167,12 @@ function RecognizedLines({ answer }: { answer: ExtractedAnswer }) {
         {lines.map((l, i) => (
           <li key={i} className={clsx('flex items-start gap-3 px-3 py-1.5', l.lowConfidence && 'bg-warn-soft')}>
             <span className="w-10 shrink-0 pt-0.5 text-xs text-fg-subtle tabular-nums">p{l.page}</span>
-            <span className={clsx('min-w-0 flex-1 font-mono text-[13px] break-words', l.lowConfidence ? 'text-warn' : 'text-fg')}>{l.text || '∅'}</span>
+            <span
+              className={clsx('min-w-0 flex-1 font-mono text-[13px] break-words', l.lowConfidence ? 'text-warn' : 'text-fg')}
+              title={l.model ? `Read by ${l.model}` : undefined}
+            >
+              {l.text || '∅'}
+            </span>
             {l.confidence !== null && (
               <span
                 className={clsx('shrink-0 text-xs tabular-nums', l.lowConfidence ? 'font-semibold text-warn' : 'text-fg-subtle')}

@@ -49,7 +49,11 @@ Then put HTTPS in front of port 4000, for example Caddy (`caddy reverse-proxy --
 | `TRANSCRIPTION_ENGINE=htr` | app | default | our model reads the handwriting |
 | `HTR_SERVICE_URL`, `HTR_SERVICE_TOKEN` | app + htr | yes | worker → htr-service |
 | `GEMINI_API_KEY` | app | optional | rubric grading of transcribed text; without it, answers go to manual marking |
-| `HTR_MODEL` | htr | default `/srv/models/current` | deployed model folder |
+| `HTR_MODEL` | htr | default `/srv/models/current` | deployed (main) model folder |
+| `HTR_FAST_MODEL` | htr | default `/srv/models/small` | first-pass model of the cascade; `none` = single model |
+| `HTR_CASCADE_THRESHOLD` | htr | default `0.8` | lines whose first-pass calibrated confidence is below this are re-read by the main model |
+| `HTR_ILLEGIBLE_BELOW` | app | default `0.15` | lines below this confidence reach the grader as `[illegible]` |
+| `HTR_MIN_INK_COVERAGE` | app | default `0.85` | pages where less of the writing was placed in a read line are flagged for review |
 
 ## What is not deployed
 

@@ -10,8 +10,10 @@ const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 export function HtrModelCard({ showDatasetLink = true }: { showDatasetLink?: boolean }) {
   const q = useHtrModel();
   if (q.isPending || q.isError) return null;
-  const { engine, service, card, verifiedLines } = q.data;
+  const { engine, service, card, fastCard, verifiedLines } = q.data;
   const main = card?.evaluation[0];
+  const more = card?.evaluation.slice(1) ?? [];
+  const cascade = Boolean(fastCard && service.model?.startsWith('cascade['));
   return (
     <Card className="mb-6 p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -27,6 +29,12 @@ export function HtrModelCard({ showDatasetLink = true }: { showDatasetLink?: boo
             {card && (
               <p className="mt-1 text-xs text-fg-subtle">
                 Fine-tuned from {card.baseModel} on {card.trainedOn}
+              </p>
+            )}
+            {cascade && fastCard && (
+              <p className="mt-1 text-xs text-fg-subtle">
+                Two-model cascade: <span className="font-mono">{fastCard.version}</span> reads every line; lines it is unsure of are re-read by the
+                model above, and the more confident reading is kept.
               </p>
             )}
           </div>
@@ -56,13 +64,26 @@ export function HtrModelCard({ showDatasetLink = true }: { showDatasetLink?: boo
           <div>
             <dt className="text-xs text-fg-subtle">Measured on</dt>
             <dd className="text-sm font-medium text-fg">
-              {main.dataset} {main.split}
+              {main.dataset} {main.split !== 'all' && main.split}
             </dd>
             <dd className="text-xs text-fg-subtle tabular-nums">
               {main.lines.toLocaleString()} lines{card?.cpuSecondsPerLine ? ` · ${card.cpuSecondsPerLine.toFixed(2)} s/line CPU` : ''}
             </dd>
           </div>
         </dl>
+      )}
+      {more.length > 0 && (
+        <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-fg-muted">
+          {more.map((e) => (
+            <li key={`${e.dataset}-${e.split}`}>
+              <span className="font-medium text-fg">
+                {e.dataset} {e.split !== 'all' && e.split}
+              </span>{' '}
+              ({e.lines.toLocaleString()} lines): CER {pct(e.cer)}, content CER {pct(e.contentCer)}
+              {e.baselineCer !== null && ` · before fine-tuning ${pct(e.baselineCer)}`}
+            </li>
+          ))}
+        </ul>
       )}
       {showDatasetLink && (
         <Link to="/handwriting" className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">

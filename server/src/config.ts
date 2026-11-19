@@ -60,13 +60,19 @@ const EnvSchema = z.object({
   TRANSCRIPTION_ENGINE: opt(z.enum(['htr', 'gemini-vision']).default('htr')),
   HTR_SERVICE_URL: opt(z.string().default('http://127.0.0.1:8100')),
   HTR_SERVICE_TOKEN: opt(z.string().optional()),
-  /** A 40-page paper takes ~13 min on a laptop CPU (segmentation + ~0.4 s per line). */
+  /** Lines whose (calibrated) confidence is below this reach the grader as "[illegible]". Provisional. */
+  HTR_ILLEGIBLE_BELOW: opt(z.coerce.number().min(0).max(1).default(0.15)),
+  /** Pages where less of the writing than this ended up in a read line are flagged (provisional). */
+  HTR_MIN_INK_COVERAGE: opt(z.coerce.number().min(0).max(1).default(0.85)),
+  /** Generous: the small→base cascade needs up to ~3 s per line on a laptop CPU. */
   HTR_TIMEOUT_MS: opt(z.coerce.number().int().positive().default(1_800_000)),
   /** Annotation workspace: where `python -m gradewise_htr.ingest` writes pages/lines, and where releases go. */
   HTR_WORK_DIR: opt(z.string().default(path.join(repoRoot, 'htr', 'data', 'work', 'custom'))),
   HTR_RELEASE_DIR: opt(z.string().default(path.join(repoRoot, 'htr', 'data', 'releases'))),
   /** Deployed model folder; its model_card.json (measured results) is shown in the app. */
   HTR_MODEL_DIR: opt(z.string().default(path.join(repoRoot, 'htr', 'models', 'current'))),
+  /** First-pass (fast) model of the cascade; its model card is shown next to the main model's. */
+  HTR_FAST_MODEL_DIR: opt(z.string().default(path.join(repoRoot, 'htr', 'models', 'small'))),
 
   STORAGE_DRIVER: opt(z.enum(['local', 'gridfs']).default('local')),
   STORAGE_DIR: opt(z.string().default(path.join(repoRoot, '.data', 'storage'))),
@@ -123,10 +129,13 @@ export const config = {
     engine: env.TRANSCRIPTION_ENGINE,
     serviceUrl: env.HTR_SERVICE_URL.replace(/\/$/, ''),
     token: env.HTR_SERVICE_TOKEN ?? '',
+    illegibleBelow: env.HTR_ILLEGIBLE_BELOW,
+    minInkCoverage: env.HTR_MIN_INK_COVERAGE,
     timeoutMs: env.HTR_TIMEOUT_MS,
     workDir: env.HTR_WORK_DIR,
     releaseDir: env.HTR_RELEASE_DIR,
     modelDir: env.HTR_MODEL_DIR,
+    fastModelDir: env.HTR_FAST_MODEL_DIR,
   },
   storage: { driver: env.STORAGE_DRIVER, dir: env.STORAGE_DIR },
   worker: { concurrency: env.WORKER_CONCURRENCY, maxAttempts: env.JOB_MAX_ATTEMPTS },

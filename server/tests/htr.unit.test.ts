@@ -1,6 +1,6 @@
 import type { ExtractedAnswer } from '@gradewise/shared';
 import { describe, expect, it } from 'vitest';
-import { associate, labelKey, matchLabel, type PagedLine } from '../src/pipeline/htr';
+import { associate, isPageFurniture, labelKey, matchLabel, type PagedLine } from '../src/pipeline/htr';
 import { routeReview, type RoutingInput } from '../src/pipeline/routing';
 import { levenshtein } from '../src/services/htrDataset';
 
@@ -99,6 +99,19 @@ describe('associate', () => {
     const r = associate(qs('1'), [line('An essay'), line('continues here')]);
     expect(r.answers[0]!.texts).toEqual(['An essay', 'continues here']);
     expect(r.answers[0]!.labelMatch).toBe('inferred');
+  });
+});
+
+describe('page furniture', () => {
+  const at = (text: string, y0: number, y1: number) => ({ text, box: [y0, 50, y1, 900] as [number, number, number, number] });
+  it('drops notebook headers and edge page numbers but keeps answer text', () => {
+    expect(isPageFurniture(at('Date', 20, 40))).toBe(true);
+    expect(isPageFurniture(at('classmate )', 15, 35))).toBe(true);
+    expect(isPageFurniture(at('(page', 30, 50))).toBe(true);
+    expect(isPageFurniture(at('7', 950, 970))).toBe(true);
+    expect(isPageFurniture(at('2', 400, 420))).toBe(false); // a question number mid-page
+    expect(isPageFurniture(at('Data is processed on the page by the model', 20, 40))).toBe(false);
+    expect(isPageFurniture(at('Dates of the experiment were fixed', 500, 520))).toBe(false);
   });
 });
 

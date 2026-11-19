@@ -64,6 +64,8 @@ export const RecognizedLineSchema = z.object({
    */
   confidence: z.number().nullable(),
   lowConfidence: z.boolean(),
+  /** Which recogniser produced this reading (the service runs a small→base cascade). */
+  model: z.string().optional(),
 });
 export type RecognizedLine = z.infer<typeof RecognizedLineSchema>;
 
@@ -109,6 +111,11 @@ export const PageQualitySchema = z.object({
   page: z.number(),
   quality: z.enum(['good', 'fair', 'poor']),
   issues: z.array(z.string()),
+  /**
+   * HTR only: share of the writing on this page that was seen but not placed in any recognised line,
+   * set when it exceeds the configured limit (HTR_MIN_INK_COVERAGE). Drives WRITING_NOT_READ.
+   */
+  unreadWriting: z.number().min(0).max(1).nullable().optional(),
 });
 export type PageQuality = z.infer<typeof PageQualitySchema>;
 
@@ -124,6 +131,19 @@ export const ExtractionSchema = z.object({
   detectedStudentName: z.string().nullable(),
   detectedStudentId: z.string().nullable(),
   completedAt: zIsoDate,
+  /** Per-stage counts of the HTR path, for transparency and evaluation. */
+  stats: z
+    .object({
+      pages: z.number(),
+      lines: z.number(),
+      furnitureLines: z.number(),
+      unassignedLines: z.number(),
+      illegibleLines: z.number(),
+      lowConfidenceLines: z.number(),
+      answersFound: z.number(),
+      recognitionSeconds: z.number(),
+    })
+    .optional(),
 });
 export type Extraction = z.infer<typeof ExtractionSchema>;
 
