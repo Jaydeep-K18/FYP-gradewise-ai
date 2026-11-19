@@ -1,0 +1,20 @@
+# GradeWise HTR (training, evaluation, inference service). Versions as tested on 2026-11-18.
+# torch is installed separately: CPU wheel locally, the CUDA wheel that ships with Colab/Kaggle on GPU.
+torch>=2.4
+torchvision>=0.19
+transformers==5.23.0
+sentencepiece==0.2.3
+jiwer==4.0.0
+rapidfuzz==3.14.6
+opencv-python-headless==4.12.0.88
+numpy>=1.26,<3
+pillow>=10
+pymupdf==1.28.2
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.31.0
+fastapi==0.121.2
+uvicorn==0.38.0
+python-multipart==0.0.20
+scikit-learn>=1.4
+pyarrow>=15
+pytest>=8

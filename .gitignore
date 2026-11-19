@@ -1,0 +1,43 @@
+# dependencies / builds
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# secrets & local config — never commit
+.env
+.env.*
+!.env.example
+
+# local runtime data (embedded MongoDB, private uploads)
+.data/
+
+# test / tooling output
+playwright-report/
+test-results/
+.vite/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Handwriting data and models: personal data (contributors' handwriting) and large binaries.
+# Never commit scans, line crops, releases, the private pseudonym map or checkpoints.
+htr/.venv/
+htr/data/
+htr/models/
+# per-line predictions and workflow reports can contain contributors' transcribed text;
+# headline numbers are copied into docs/research/htr-experiments.md instead
+htr/results/
+htr/*.zip
+htr/colab_bundle/
+htr/**/__pycache__/
+*.pyc

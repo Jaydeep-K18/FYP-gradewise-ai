@@ -1,0 +1,13 @@
+# Build context for the web app image: source only, never data, secrets or models.
+**/node_modules
+**/dist
+.data
+.git
+.claude
+**/.env
+**/.env.*
+!**/.env.example
+htr
+docs
+coverage
+*.log

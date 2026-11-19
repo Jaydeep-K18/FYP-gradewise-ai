@@ -1,0 +1,105 @@
+import { z } from 'zod';
+import { sumMarks, zIsoDate, zMarks, zObjectId } from './common';
+
+/** One marking criterion of a question's rubric. */
+export const CriterionInputSchema = z.object({
+  /** Present when editing an existing criterion; omitted for a new one. */
+  id: zObjectId.optional(),
+  description: z.string().trim().min(3, 'Describe what earns these marks').max(600),
+  marks: zMarks.refine((n) => n > 0, 'A criterion must be worth more than 0'),
+});
+export type CriterionInput = z.infer<typeof CriterionInputSchema>;
+
+export const QuestionInputSchema = z
+  .object({
+    id: zObjectId.optional(),
+    /** The label students write on the paper, e.g. "1", "2a", "Q3". */
+    label: z.string().trim().min(1, 'Add a question number').max(12),
+    text: z.string().trim().min(3, 'Enter the question').max(4000),
+    maxMarks: zMarks.refine((n) => n > 0, 'Maximum marks must be more than 0'),
+    /** Teacher's answer key for this question. */
+    modelAnswer: z.string().trim().min(1, 'Enter the answer key').max(8000),
+    criteria: z.array(CriterionInputSchema).min(1, 'Add at least one marking criterion').max(20),
+    /** Optional instructions to the grader, e.g. "accept any two examples". */
+    gradingNotes: z.string().trim().max(2000).optional().default(''),
+  })
+  .refine((q) => sumMarks(q.criteria.map((c) => c.marks)) === q.maxMarks, {
+    message: 'Criterion marks must add up to the maximum marks',
+    path: ['criteria'],
+  });
+export type QuestionInput = z.infer<typeof QuestionInputSchema>;
+
+export const AssessmentInputSchema = z
+  .object({
+    title: z.string().trim().min(3, 'Enter a title').max(160),
+    subject: z.string().trim().max(120).optional().default(''),
+    description: z.string().trim().max(2000).optional().default(''),
+    questions: z.array(QuestionInputSchema).min(1, 'Add at least one question').max(60),
+  })
+  .refine(
+    (a) => new Set(a.questions.map((q) => q.label.toLowerCase())).size === a.questions.length,
+    { message: 'Question numbers must be unique', path: ['questions'] },
+  );
+export type AssessmentInput = z.infer<typeof AssessmentInputSchema>;
+
+export const CriterionSchema = z.object({
+  id: zObjectId,
+  description: z.string(),
+  marks: z.number(),
+});
+export type Criterion = z.infer<typeof CriterionSchema>;
+
+export const QuestionSchema = z.object({
+  id: zObjectId,
+  label: z.string(),
+  text: z.string(),
+  maxMarks: z.number(),
+  modelAnswer: z.string(),
+  criteria: z.array(CriterionSchema),
+  gradingNotes: z.string(),
+});
+export type Question = z.infer<typeof QuestionSchema>;
+
+/** Live counters for an assessment; cheap enough to poll. */
+export const AssessmentStatsSchema = z.object({
+  submissions: z.number(),
+  /** uploaded | queued | extracting | grading */
+  processing: z.number(),
+  failed: z.number(),
+  /** Submissions with at least one evaluation awaiting a teacher decision. */
+  needsReview: z.number(),
+  /** Submissions where every question has a teacher decision. */
+  finalized: z.number(),
+  evaluationsPending: z.number(),
+  /** Pending evaluations whose review level is "required". */
+  evaluationsRequired: z.number(),
+});
+export type AssessmentStats = z.infer<typeof AssessmentStatsSchema>;
+
+export const AssessmentSchema = z.object({
+  id: zObjectId,
+  title: z.string(),
+  subject: z.string(),
+  description: z.string(),
+  totalMarks: z.number(),
+  questions: z.array(QuestionSchema),
+  /** True once submissions exist: the rubric can no longer be edited. */
+  rubricLocked: z.boolean(),
+  stats: AssessmentStatsSchema,
+  createdAt: zIsoDate,
+  updatedAt: zIsoDate,
+});
+export type Assessment = z.infer<typeof AssessmentSchema>;
+
+/** GET /api/assessments */
+export const AssessmentSummarySchema = AssessmentSchema.omit({ questions: true }).extend({
+  questionCount: z.number(),
+});
+export type AssessmentSummary = z.infer<typeof AssessmentSummarySchema>;
+
+export const AssessmentListResponseSchema = z.object({ assessments: z.array(AssessmentSummarySchema) });
+export type AssessmentListResponse = z.infer<typeof AssessmentListResponseSchema>;
+
+/** POST /api/assessments, GET|PUT /api/assessments/:id */
+export const AssessmentResponseSchema = z.object({ assessment: AssessmentSchema });
+export type AssessmentResponse = z.infer<typeof AssessmentResponseSchema>;

@@ -1,0 +1,100 @@
+/**
+ * Deterministic text utilities used for the non-self-reported review signals:
+ * agreement between two transcriptions, and verification that quoted evidence
+ * really occurs in the student's answer.
+ */
+
+export const ILLEGIBLE_MARKER = '[illegible]';
+
+/** Lower-case, strip punctuation and collapse whitespace so comparisons ignore formatting. */
+export function normalizeText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\[illegible\]/g, ' ')
+    .replace(/[‘’“”"'`]/g, '')
+    .replace(/[^\p{L}\p{N}\s+\-*/=<>^%.]/gu, ' ')
+    .replace(/(?<!\d)\.(?!\d)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function tokenize(text: string): string[] {
+  const n = normalizeText(text);
+  return n === '' ? [] : n.split(' ');
+}
+
+export function countIllegible(text: string): number {
+  return (text.match(/\[illegible\]/gi) ?? []).length;
+}
+
+/** Levenshtein distance over arbitrary token arrays (two-row implementation). */
+export function editDistance<T>(a: readonly T[], b: readonly T[]): number {
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let curr = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min((prev[j] ?? 0) + 1, (curr[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[b.length] ?? 0;
+}
+
+/** 1 − normalised word-level edit distance. Both empty → 1. */
+export function wordSimilarity(a: string, b: string): number {
+  const ta = tokenize(a);
+  const tb = tokenize(b);
+  const longest = Math.max(ta.length, tb.length);
+  if (longest === 0) return 1;
+  return 1 - editDistance(ta, tb) / longest;
+}
+
+function charSimilarity(a: string, b: string): number {
+  const longest = Math.max(a.length, b.length);
+  if (longest === 0) return 1;
+  return 1 - editDistance([...a], [...b]) / longest;
+}
+
+export interface QuoteMatch {
+  verified: boolean;
+  similarity: number;
+}
+
+/** Provisional threshold: a quote must match this closely to count as present in the answer. */
+export const QUOTE_MATCH_THRESHOLD = 0.85;
+
+/**
+ * Check whether `quote` occurs in `answer`.
+ * Exact (normalised) containment verifies immediately; otherwise the best
+ * fuzzy match over a sliding window of similar length is used, which tolerates
+ * small copying differences but not invented text.
+ */
+export function matchQuote(quote: string, answer: string): QuoteMatch {
+  const q = normalizeText(quote);
+  const a = normalizeText(answer);
+  if (q.length < 2 || a.length === 0) return { verified: false, similarity: 0 };
+  if (a.includes(q)) return { verified: true, similarity: 1 };
+
+  const qTokens = q.split(' ');
+  const aTokens = a.split(' ');
+  let best = 0;
+  const minLen = Math.max(1, Math.floor(qTokens.length * 0.8));
+  const maxLen = Math.min(aTokens.length, Math.ceil(qTokens.length * 1.2));
+  for (let len = minLen; len <= maxLen; len += 1) {
+    for (let start = 0; start + len <= aTokens.length; start += 1) {
+      const window = aTokens.slice(start, start + len).join(' ');
+      // Cheap bound: very different lengths cannot reach the threshold.
+      if (Math.abs(window.length - q.length) > q.length * 0.4) continue;
+      const sim = charSimilarity(q, window);
+      if (sim > best) best = sim;
+      if (best === 1) break;
+    }
+  }
+  const similarity = Math.round(best * 1000) / 1000;
+  return { verified: similarity >= QUOTE_MATCH_THRESHOLD, similarity };
+}

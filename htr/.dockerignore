@@ -1,0 +1,11 @@
+# htr-service image: code + the deployed model only. Never contributor data or other runs.
+.venv
+data
+results
+models/runs
+notebooks
+tests
+**/__pycache__
+*.zip
+*.log
+*.sh

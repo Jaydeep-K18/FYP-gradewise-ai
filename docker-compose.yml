@@ -1,0 +1,41 @@
+# Whole GradeWise stack on one machine (a laptop or a single cloud VM):
+#   cp server/.env.example .env.compose   # then set JWT_SECRET, HTR_SERVICE_TOKEN, GEMINI_API_KEY (optional)
+#   docker compose --env-file .env.compose up -d --build
+# The app is then on http://localhost:4000. Data persists in the named volumes.
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes: [mongo:/data/db]
+
+  htr:
+    build: ./htr
+    restart: unless-stopped
+    environment:
+      HTR_SERVICE_TOKEN: ${HTR_SERVICE_TOKEN:?set HTR_SERVICE_TOKEN}
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on: [mongo, htr]
+    ports: ["4000:4000"]
+    environment: &app_env
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongo:27017/gradewise
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (32+ random characters)}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:4000}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      TRANSCRIPTION_ENGINE: htr
+      HTR_SERVICE_URL: http://htr:7860
+      HTR_SERVICE_TOKEN: ${HTR_SERVICE_TOKEN}
+      STORAGE_DRIVER: gridfs
+
+  worker:
+    build: .
+    restart: unless-stopped
+    depends_on: [mongo, htr]
+    command: ["npm", "run", "start:worker", "-w", "server"]
+    environment: *app_env
+
+volumes:
+  mongo:

@@ -1,0 +1,69 @@
+{
+  "_note": "Pipeline/workflow test fixture. The rubric was written by the development assistant from the questions on the contributor's own assignment; it is NOT a teacher's marking scheme, and marks produced with it are not an evaluation of grading accuracy.",
+  "title": "ASIP Assignment 2 (Q1-Q5) - workflow test, rubric written by the assistant",
+  "subject": "Image processing",
+  "description": "Real handwritten pages from writer W001 (pages 1-2). Tests scan -> HTR -> question association -> grading -> review routing.",
+  "questions": [
+    {
+      "label": "1",
+      "text": "Differentiate between image classification and object detection.",
+      "maxMarks": 3,
+      "modelAnswer": "Image classification assigns a single category to the whole image (e.g. cat or dog). Object detection finds multiple objects in an image and localises each with a bounding box and a class label. Example: classification says 'car'; detection marks every car in the image.",
+      "gradingNotes": "",
+      "criteria": [
+        { "description": "States that classification assigns one category to the entire image", "marks": 1 },
+        { "description": "States that detection identifies multiple objects and their locations (bounding boxes)", "marks": 1 },
+        { "description": "Gives a valid contrasting example", "marks": 1 }
+      ]
+    },
+    {
+      "label": "2",
+      "text": "Explain the basic face recognition system pipeline.",
+      "maxMarks": 4,
+      "modelAnswer": "Face detection locates faces (e.g. Haar cascades or a CNN); detected faces are aligned, resized and pre-processed; features are extracted; the features are compared with stored face data to identify the person.",
+      "gradingNotes": "",
+      "criteria": [
+        { "description": "Face detection step", "marks": 1 },
+        { "description": "Alignment / resizing / pre-processing step", "marks": 1 },
+        { "description": "Feature extraction step", "marks": 1 },
+        { "description": "Matching against stored faces to identify the person", "marks": 1 }
+      ]
+    },
+    {
+      "label": "3",
+      "text": "Computer vision for traffic sign recognition or road lane detection.",
+      "maxMarks": 3,
+      "modelAnswer": "A camera captures road images, which are resized, filtered and pre-processed; image processing or deep learning detects lane markings or recognises traffic signs; the output provides information and lane guidance to help (autonomous) vehicles drive safely.",
+      "gradingNotes": "",
+      "criteria": [
+        { "description": "Image capture and pre-processing", "marks": 1 },
+        { "description": "Detection / recognition of signs or lanes using image processing or deep learning", "marks": 1 },
+        { "description": "Output used to guide or assist the vehicle", "marks": 1 }
+      ]
+    },
+    {
+      "label": "4",
+      "text": "Explain the working of an object detection system.",
+      "maxMarks": 3,
+      "modelAnswer": "An image is acquired by a camera and pre-processed (resizing, normalisation); a detection model such as YOLO predicts bounding boxes with class labels and confidence scores; the output shows the detected objects, their locations and probabilities in real time.",
+      "gradingNotes": "",
+      "criteria": [
+        { "description": "Image acquisition and pre-processing", "marks": 1 },
+        { "description": "Detection model outputs bounding boxes with class labels and confidence", "marks": 1 },
+        { "description": "Output identifies/locates the detected objects", "marks": 1 }
+      ]
+    },
+    {
+      "label": "5",
+      "text": "Design a computer vision based surveillance system.",
+      "maxMarks": 3,
+      "modelAnswer": "Cameras capture video frames; a person or face detection model identifies individuals in each frame; object tracking assigns unique IDs and follows movement across frames; the system counts individuals and displays the total for surveillance and monitoring.",
+      "gradingNotes": "",
+      "criteria": [
+        { "description": "Video capture and person/face detection in frames", "marks": 1 },
+        { "description": "Tracking with unique IDs across frames", "marks": 1 },
+        { "description": "Counting / monitoring output", "marks": 1 }
+      ]
+    }
+  ]
+}
