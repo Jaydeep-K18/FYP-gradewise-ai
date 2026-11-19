@@ -366,6 +366,54 @@ Paired bootstrap on CVL content CER:
 
 The rule picked **0.8**, the lowest threshold within 0.2 points of the best. Its accuracy equals the WiSE base model alone on validation (mean 9.01), while the base model runs on only about two thirds of the lines.
 
+**Held-out test results of the final choices** (computed after every choice above was fixed; the base test run was started blind and not read until α was selected):
+
+| Model (CPU, greedy) | GNHK test strict CER [95% CI] | GNHK content CER | CVL test content CER | CVL strict CER |
+|---|---|---|---|---|
+| TrOCR-base, pretrained | 31.8% | — | 6.6% | 12.5% |
+| E4: base fine-tuned on GNHK | 13.2% [11.0, 15.7] | 10.8% | 11.0% | 14.5% |
+| **WiSE base, α 0.75** | **12.1% [10.1, 14.6]** | **9.6%** | **7.9%** | 11.7% |
+| WiSE small, α 0.75 | 14.1% | 11.4% | 9.6% | 13.5% |
+| **Deployed cascade** (WiSE small → WiSE base, t = 0.8) | **11.9%** | **9.4%** | **8.1%** | 11.9% |
+
+Paired bootstrap, E4 → WiSE base:
+- GNHK test: strict **−1.05 points [−1.45, −0.71]**, content −1.16 [−1.54, −0.80].
+- CVL test: content **−3.02 points [−3.51, −2.55]**, strict −2.77 [−3.27, −2.33].
+
+Weight interpolation therefore improved the base model **both** in-domain and on unseen writers. The fine-tuned model had over-specialised. The cascade sends 65% (GNHK) and 66% (CVL) of lines to the base model, and matches or beats base alone on GNHK.
+
+Calibration of the WiSE base model (fitted on its GNHK-val predictions, evaluated on test):
+
+| Metric | Value |
+|---|---|
+| ECE | 0.217 raw → **0.033** calibrated |
+| AUROC | 0.880 |
+| Threshold | 0.673 |
+| Test coverage at the threshold | 56% |
+| Bad-line rate above / below the threshold | 12.7% / 68.9% |
+
+**End to end, deployed system** (S2 segmentation + cascade), on the same 60 GNHK test pages as E5:
+
+| Pipeline | End-to-end strict CER | Content CER | WER |
+|---|---|---|---|
+| previous segmenter + E1-GPU small | 19.65% | 16.9% | 42.2% |
+| S2 + E1-GPU small | 18.70% | 15.6% | 42.1% |
+| **S2 + deployed cascade** | **16.8%** | **13.8%** | **38.3%** |
+
+- Line recall 76.9% and precision 66.5%; mean ink coverage 0.83; 75% of lines re-read by base.
+- 63.8 s per page, measured while another job was running.
+
+**Published:**
+- `htr/models/current`: `gw-e4gpu-gnhk-base-8ep-s2704-wise0.75`.
+- `htr/models/small`: `gw-e1gpu-gnhk-small-s2704-wise0.75`.
+- Each model card lists GNHK test and CVL test results with the pretrained baseline.
+- E4 and E1-GPU remain in `htr/models/runs/`.
+
+**Limits.**
+- CVL val shares texts with CVL test, although not writers.
+- The CVL labels follow the reference text, not always what was written.
+- Neither benchmark is Indian student handwriting. On the contributors' pages the models are still clearly worse; see the workflow re-run below. Only verified contributor lines (E2) can measure that.
+
 ## Limitations to state in the report
 
 - GradeWise-HW has **three writers**. Leave-one-writer-out results describe these three writers; they are not evidence of general performance on unseen students.

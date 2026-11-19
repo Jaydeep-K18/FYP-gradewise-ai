@@ -1,6 +1,6 @@
 # GradeWise AI — Status
 
-Last updated: 2026-11-19, 20:30.
+Last updated: 2026-11-19, 21:00.
 
 ## Direction
 
@@ -29,10 +29,13 @@ Details are in `docs/research/htr-experiments.md`. No test number was used for a
 | E1-GPU: small fine-tuned on GNHK | 14.2% | 12.7% |
 | E4: base fine-tuned on GNHK (deployed until today) | 13.2% | 11.0% |
 | **WiSE small (α 0.75)** | **14.1%** | **9.6%** |
-| WiSE base (α 0.75) | *pending (blind test run)* | *pending* |
+| **WiSE base (α 0.75), main model** | **12.1%** | **7.9%** |
+| **Deployed cascade (small → base, t = 0.8)** | **11.9%** | **8.1%** |
 
 - **Fine-tuning hurt on unseen writers.** It made both sizes significantly worse on CVL, by 4.9 and 4.3 points. The GNHK models had specialised to phone photos.
-- **WiSE-FT fixes most of that without training.** Weight interpolation between the pretrained and fine-tuned models cut CVL CER by 3.05 points [2.54, 3.56] for small, with no loss on GNHK.
+- **WiSE-FT fixes most of that without training.** Weight interpolation between the pretrained and fine-tuned models helps both sizes, with no in-domain loss:
+  - Small: CVL −3.05 points [−3.56, −2.54].
+  - Base vs E4: CVL −3.02 [−3.51, −2.55] and GNHK −1.05 [−1.45, −0.71].
 
 **Validation (selection).**
 
@@ -52,14 +55,14 @@ The cascade at 0.8 matches WiSE base while re-reading only about 66% of lines wi
 | S2 | 66.5% | 18.70% |
 
 - The CER gain is not statistically significant on GNHK (page bootstrap). S2 fixes the fragmenting seen on ruled notebook pages.
-- Deployed cascade end to end: *pending (running)*.
+- **Deployed system end to end** (S2 + cascade): **16.8% CER**, 38.3% WER. Previously 19.65% / 42.2%.
 
 **Real paper** (W001, 2 pages, through the app):
 - Answers located: 5 of 5, previously 3.
 - Low-confidence lines: 71%, previously 90%.
 - Every answer is still routed to required review. Many lines on this writer remain wrong.
 
-**Calibration:** ECE ≤ 0.06, AUROC about 0.88 on test. **int8 quantisation:** rejected (+10.7 CER points).
+**Calibration** of the deployed base model: ECE 0.217 raw → 0.033 calibrated, AUROC 0.88 on test. **int8 quantisation:** rejected (+10.7 CER points).
 
 ## Done and verified
 
