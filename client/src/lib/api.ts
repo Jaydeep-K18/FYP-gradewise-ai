@@ -1,5 +1,5 @@
 import { ApiErrorSchema } from '@gradewise/shared';
-import type { UploadFields, UploadResponse } from '@gradewise/shared';
+import type { AssessmentImportResponse, UploadFields, UploadResponse } from '@gradewise/shared';
 
 export const API_BASE = '/api';
 
@@ -127,36 +127,24 @@ export const api = {
   delete: <T = void>(path: string) => request<T>('DELETE', path),
 };
 
-export interface UploadHandle {
-  promise: Promise<UploadResponse>;
+export interface UploadHandle<T = UploadResponse> {
+  promise: Promise<T>;
   abort: () => void;
 }
 
-/** Multipart upload via XMLHttpRequest so the browser can report byte progress. */
-export function uploadSubmissions(
-  assessmentId: string,
-  files: File[],
-  fields: Partial<UploadFields>,
-  onProgress?: (fraction: number) => void,
-): UploadHandle {
+/** Multipart POST via XMLHttpRequest so the browser can report byte progress. */
+function sendForm<T>(path: string, form: FormData, failure: string, onProgress?: (fraction: number) => void): UploadHandle<T> {
   const xhr = new XMLHttpRequest();
-  const promise = new Promise<UploadResponse>((resolve, reject) => {
-    const form = new FormData();
-    for (const f of files) form.append('files', f, f.name);
-    if (fields.mode) form.append('mode', fields.mode);
-    if (fields.studentName) form.append('studentName', fields.studentName);
-    if (fields.studentId) form.append('studentId', fields.studentId);
-
-    xhr.open('POST', `${API_BASE}/assessments/${assessmentId}/submissions`);
+  const promise = new Promise<T>((resolve, reject) => {
+    xhr.open('POST', `${API_BASE}${path}`);
     xhr.withCredentials = true;
     xhr.setRequestHeader('X-Requested-With', 'gradewise');
     xhr.setRequestHeader('Accept', 'application/json');
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
     };
-    xhr.onerror = () =>
-      reject(new ApiRequestError(0, 'NETWORK', 'Upload failed. Check your connection and try again.'));
-    xhr.onabort = () => reject(new ApiRequestError(0, 'ABORTED', 'Upload cancelled.'));
+    xhr.onerror = () => reject(new ApiRequestError(0, 'NETWORK', `${failure}. Check your connection and try again.`));
+    xhr.onabort = () => reject(new ApiRequestError(0, 'ABORTED', 'Cancelled.'));
     xhr.onload = () => {
       let body: unknown;
       try {
@@ -165,13 +153,35 @@ export function uploadSubmissions(
         body = undefined;
       }
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(body as UploadResponse);
+        resolve(body as T);
         return;
       }
       if (xhr.status === 401) unauthorizedHandler();
-      reject(toError(xhr.status, body, `Upload failed (${xhr.status})`));
+      reject(toError(xhr.status, body, `${failure} (${xhr.status})`));
     };
     xhr.send(form);
   });
   return { promise, abort: () => xhr.abort() };
+}
+
+export function uploadSubmissions(
+  assessmentId: string,
+  files: File[],
+  fields: Partial<UploadFields>,
+  onProgress?: (fraction: number) => void,
+): UploadHandle {
+  const form = new FormData();
+  for (const f of files) form.append('files', f, f.name);
+  if (fields.mode) form.append('mode', fields.mode);
+  if (fields.studentName) form.append('studentName', fields.studentName);
+  if (fields.studentId) form.append('studentId', fields.studentId);
+  return sendForm<UploadResponse>(`/assessments/${assessmentId}/submissions`, form, 'Upload failed', onProgress);
+}
+
+/** Sends the question paper and answer key to be read into a draft assessment (nothing is saved). */
+export function importAssessmentFiles(questionPaper: File, answerKey: File, onProgress?: (fraction: number) => void): UploadHandle<AssessmentImportResponse> {
+  const form = new FormData();
+  form.append('questionPaper', questionPaper, questionPaper.name);
+  form.append('answerKey', answerKey, answerKey.name);
+  return sendForm<AssessmentImportResponse>('/assessments/import', form, 'Reading the papers failed', onProgress);
 }

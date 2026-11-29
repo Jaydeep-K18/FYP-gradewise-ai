@@ -11,10 +11,11 @@ export default defineConfig({
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   server: {
-    port: 5173,
+    // Overridable so a second copy can run beside a developer's own (e.g. for automated checks).
+    port: Number(process.env.GRADEWISE_WEB_PORT ?? 5173),
     strictPort: true,
     proxy: {
-      '/api': { target: 'http://localhost:4000', changeOrigin: false },
+      '/api': { target: process.env.GRADEWISE_API_URL ?? 'http://localhost:4000', changeOrigin: false },
     },
   },
   test: {

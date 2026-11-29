@@ -74,6 +74,7 @@ def test_service_cascade_rereads_only_uncertain_lines(monkeypatch, tmp_path):
     cal = Calibrator(str(tmp_path))  # uncalibrated: confidence = exp(mean_logprob)
     monkeypatch.setattr(service, "_get", lambda: ((main, cal), (fast, cal)))
     monkeypatch.setattr(service, "CASCADE_T", 0.9)
+    monkeypatch.setattr(service, "ENHANCE", "none")  # the stand-in "images" are ids, not pixels
     out = service.recognise_lines([0, 1, 2])
     assert main.seen == [1, 2]  # the confident line is not re-read
     assert [o[0]["text"] for o in out] == ["small-0", "base-1", "small-2"]  # more confident reading wins

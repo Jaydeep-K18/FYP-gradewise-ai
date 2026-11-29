@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
 import { ApiRequestError, validationIssues } from '@/lib/api';
 import { useHealth } from '@/lib/queries';
+import { DotBackground } from '@/components/layout/DotBackground';
 
 const PILLARS = [
   { icon: PenLine, title: 'Reads handwriting with its own model', text: 'A handwriting recogniser fine-tuned for student scripts, with every line traceable to the scan.' },
@@ -19,7 +20,8 @@ const PILLARS = [
 function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer: ReactNode }) {
   const health = useHealth();
   return (
-    <div className="grid min-h-dvh bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="isolate grid min-h-dvh bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <DotBackground />
       <aside className="relative hidden overflow-hidden border-r border-line bg-surface lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div
           aria-hidden

@@ -31,6 +31,7 @@ import pyarrow.parquet as pq
 from PIL import Image, ImageOps
 
 from .cascade import Calibration, choose
+from .enhance import MODES, clean_line
 from .metrics import Sample, cer_wer
 from .pages import TARGET_LONG_SIDE
 from .recognize import Recognizer
@@ -81,16 +82,18 @@ def main():
     ap.add_argument("--exclude", default="", help="comma list of page files seen during development")
     ap.add_argument("--fast-model", default=None, help="cascade: read every line with this model first")
     ap.add_argument("--cascade-threshold", type=float, default=0.9)
+    ap.add_argument("--enhance", choices=MODES, default="none", help="line-crop cleaning, as HTR_ENHANCE in htr-service")
     a = ap.parse_args()
     rec = None if a.segmentation_only else Recognizer(a.model)
     fast = Recognizer(a.fast_model) if (a.fast_model and rec) else None
-    cal_main, cal_fast = Calibration(a.model or "."), Calibration(a.fast_model or ".")
+    cal_main, cal_fast = Calibration(a.model or ".", a.enhance), Calibration(a.fast_model or ".", a.enhance)
     main_calls = total_lines = 0
 
     def read(images):
         """Texts for line images: one model, or the small->base cascade used by htr-service."""
         nonlocal main_calls, total_lines
         total_lines += len(images)
+        images = [clean_line(im, a.enhance) for im in images]
         if not fast:
             return [x["text"] for x in rec.recognize(images)]
         conf = lambda c, r: c(r["mean_logprob"], r["min_prob"], len(r["text"]))
@@ -146,7 +149,7 @@ def main():
     cer, wer = cer_wer(samples, "strict"); ccer, cwer = cer_wer(samples, "content")
     cov = [c for c in coverages if c is not None]
     model = (f"cascade[{fast.version}>{rec.version}@{a.cascade_threshold}]" if fast else rec.version) if rec else None
-    out = {"name": a.name, "model": model, "main_model_share": (main_calls / total_lines) if (fast and total_lines) else None,
+    out = {"name": a.name, "model": model, "enhance": a.enhance, "main_model_share": (main_calls / total_lines) if (fast and total_lines) else None,
            "mean_ink_coverage": float(np.mean(cov)) if cov else None, "split": a.split, "excluded_pages": sorted(excluded), "pages": len(rows), "clean_gt_lines": det_gt,
            "pred_lines": det_pred, "detection_recall_iou50": det_tp / max(det_gt, 1),
            "detection_precision_iou50": det_pred_matched / max(det_pred, 1),

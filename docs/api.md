@@ -18,6 +18,7 @@ Every resource is scoped to the signed-in teacher; another teacher's ids return 
 | GET `/auth/me` | — | `AuthResponse` | 401 when signed out. |
 | GET `/dashboard` | — | `DashboardResponse` | |
 | GET `/assessments` | — | `AssessmentListResponse` | Newest first. |
+| POST `/assessments/import` | multipart: `questionPaper`, `answerKey` (PDF or image, one each) | `AssessmentImportResponse` | The AI reads a **draft** from the two documents. Nothing is saved: the client shows it for the teacher to check, then sends `POST /assessments`. Marks that neither document states stay `null`, and every problem is listed in `issues`/`warnings`. 400 for missing, invalid or identical files; 503 without an AI key; 429/502/504 for AI failures. |
 | POST `/assessments` | `AssessmentInput` | `AssessmentResponse` (201) | |
 | GET `/assessments/:id` | — | `AssessmentResponse` | |
 | PUT `/assessments/:id` | `AssessmentInput` | `AssessmentResponse` | 409 when `rubricLocked` (submissions exist). Keep `id` on existing questions/criteria. |

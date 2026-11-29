@@ -1,10 +1,12 @@
-import { CopyPlus, Lock, Plus } from 'lucide-react';
+import { CopyPlus, ExternalLink, Lock, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom';
-import type { Assessment } from '@gradewise/shared';
+import type { Assessment, AssessmentImport } from '@gradewise/shared';
 import { ErrorPanel, PageContainer, PageHeader } from '@/components/layout/common';
+import { type ImportedPapers, ImportPapers } from '@/components/rubric/ImportPapers';
 import { QuestionEditor } from '@/components/rubric/QuestionEditor';
 import { Button, buttonClasses } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
 import { Card, CardBody } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Input, Textarea } from '@/components/ui/Field';
@@ -15,14 +17,16 @@ import { useAssessment, useCreateAssessment, useDuplicateAssessment, useUpdateAs
 import { toast } from '@/lib/toastStore';
 import {
   draftFromAssessment,
+  draftFromImport,
   draftSnapshot,
   draftTotalMarks,
   duplicateQuestion,
   emptyDraft,
   emptyQuestion,
+  needsAttention,
   validateDraft,
 } from '@/lib/rubric';
-import type { AssessmentDraft, FieldErrors, QuestionDraft } from '@/lib/rubric';
+import type { AssessmentDraft, FieldErrors, ImportNote, QuestionDraft } from '@/lib/rubric';
 
 export function AssessmentFormPage() {
   const { id } = useParams<{ id: string }>();
@@ -47,7 +51,107 @@ export function AssessmentFormPage() {
     if (assessment.rubricLocked) return <LockedNotice assessment={assessment} />;
     return <RubricForm key={assessment.id} assessment={assessment} />;
   }
-  return <RubricForm />;
+  return <NewAssessment />;
+}
+
+interface Imported {
+  result: AssessmentImport;
+  papers: ImportedPapers;
+  draft: AssessmentDraft;
+  notes: Record<string, ImportNote>;
+}
+
+/** A new assessment is read from the question paper and answer key, then checked by the teacher. */
+function NewAssessment() {
+  const [imported, setImported] = useState<Imported | null>(null);
+  const [round, setRound] = useState(0);
+  if (!imported) {
+    return (
+      <PageContainer>
+        <PageHeader
+          title="New assessment"
+          description="Upload the question paper and the answer key. The AI reads the questions, answers and marks; you check them before anything is saved."
+          back={{ to: '/assessments', label: 'Assessments' }}
+        />
+        <ImportPapers
+          onRead={(result, papers) => {
+            setRound((r) => r + 1);
+            setImported({ result, papers, ...draftFromImport(result) });
+          }}
+        />
+      </PageContainer>
+    );
+  }
+  return <RubricForm key={round} imported={imported} onRestart={() => setImported(null)} />;
+}
+
+/** Links that open the uploaded originals in a new tab, so the teacher can compare the draft with them. */
+function useObjectUrls(papers: ImportedPapers) {
+  const [urls, setUrls] = useState<{ questionPaper: string; answerKey: string } | null>(null);
+  useEffect(() => {
+    const next = { questionPaper: URL.createObjectURL(papers.questionPaper), answerKey: URL.createObjectURL(papers.answerKey) };
+    setUrls(next);
+    return () => {
+      URL.revokeObjectURL(next.questionPaper);
+      URL.revokeObjectURL(next.answerKey);
+    };
+  }, [papers]);
+  return urls;
+}
+
+function ImportSummary({ imported, draft, onRestart }: { imported: Imported; draft: AssessmentDraft; onRestart: () => void }) {
+  const urls = useObjectUrls(imported.papers);
+  const attention = draft.questions.filter((q) => needsAttention(imported.notes[q.key])).length;
+  const { result } = imported;
+  return (
+    <Card className="border-accent/40">
+      <CardBody className="space-y-3">
+        <div className="flex flex-wrap items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+            <Sparkles className="size-5" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-semibold text-fg">The AI read {pluralize(result.questions.length, 'question')} from your papers</h2>
+            <p className="mt-0.5 text-sm text-fg-muted">
+              Compare each question with the papers and correct anything that is wrong. Students are graded against exactly what you save here.
+            </p>
+          </div>
+          <Badge tone="neutral" className="font-mono">
+            AI draft · {result.readBy}
+          </Badge>
+        </div>
+        {attention > 0 ? (
+          <p className="text-sm font-medium text-warn">
+            {attention === 1 ? '1 question below needs' : `${attention} questions below need`} your attention.
+          </p>
+        ) : (
+          <p className="text-sm font-medium text-ok">No problems were found, but still check every question.</p>
+        )}
+        {result.warnings.length > 0 && (
+          <ul className="list-disc space-y-0.5 rounded-lg border border-warn-line bg-warn-soft py-2 pr-3 pl-8 text-sm text-fg">
+            {result.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {urls && (
+            <>
+              <a href={urls.questionPaper} target="_blank" rel="noreferrer" className={buttonClasses('secondary', 'sm')}>
+                <ExternalLink className="size-4" aria-hidden /> Question paper
+              </a>
+              <a href={urls.answerKey} target="_blank" rel="noreferrer" className={buttonClasses('secondary', 'sm')}>
+                <ExternalLink className="size-4" aria-hidden /> Answer key
+              </a>
+            </>
+          )}
+          <Button size="sm" variant="ghost" icon={<RotateCcw className="size-4" aria-hidden />} onClick={onRestart}>
+            Upload different papers
+          </Button>
+        </div>
+      </CardBody>
+    </Card>
+  );
 }
 
 function LockedNotice({ assessment }: { assessment: Assessment }) {
@@ -90,12 +194,14 @@ function LockedNotice({ assessment }: { assessment: Assessment }) {
   );
 }
 
-function RubricForm({ assessment }: { assessment?: Assessment }) {
+function RubricForm({ assessment, imported, onRestart }: { assessment?: Assessment; imported?: Imported; onRestart?: () => void }) {
   const navigate = useNavigate();
   const create = useCreateAssessment();
   const update = useUpdateAssessment(assessment?.id ?? '');
-  const initial = useMemo(() => (assessment ? draftFromAssessment(assessment) : emptyDraft()), [assessment]);
-  const initialSnapshot = useRef(draftSnapshot(initial));
+  const initial = useMemo(() => (assessment ? draftFromAssessment(assessment) : (imported?.draft ?? emptyDraft())), [assessment, imported]);
+  // A draft read from papers counts as unsaved work from the start: leaving would lose the reading.
+  const initialSnapshot = useRef(imported ? '' : draftSnapshot(initial));
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const [draft, setDraft] = useState<AssessmentDraft>(initial);
   const [showErrors, setShowErrors] = useState(false);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
@@ -169,7 +275,7 @@ function RubricForm({ assessment }: { assessment?: Assessment }) {
   return (
     <PageContainer>
       <PageHeader
-        title={assessment ? 'Edit rubric' : 'New assessment'}
+        title={assessment ? 'Edit rubric' : 'Check the new assessment'}
         description="Questions, answer keys and marking criteria. The AI grades against exactly this rubric and never changes it."
         back={assessment ? { to: `/assessments/${assessment.id}`, label: assessment.title } : { to: '/assessments', label: 'Assessments' }}
       />
@@ -182,6 +288,8 @@ function RubricForm({ assessment }: { assessment?: Assessment }) {
         noValidate
         className="space-y-6 pb-24"
       >
+        {imported && <ImportSummary imported={imported} draft={draft} onRestart={() => setConfirmRestart(true)} />}
+
         <Card>
           <CardBody className="grid gap-4 md:grid-cols-2">
             <Input
@@ -217,6 +325,7 @@ function RubricForm({ assessment }: { assessment?: Assessment }) {
               count={draft.questions.length}
               question={question}
               errors={errors}
+              note={imported?.notes[question.key]}
               onChange={(next) => setQuestions(draft.questions.map((x, xi) => (xi === i ? next : x)))}
               onRemove={() => setQuestions(draft.questions.filter((_, xi) => xi !== i))}
               onDuplicate={() => duplicateAt(i)}
@@ -226,7 +335,7 @@ function RubricForm({ assessment }: { assessment?: Assessment }) {
         </div>
 
         <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setQuestions([...draft.questions, emptyQuestion(draft.questions)])}>
-          Add question
+          {imported ? 'Add a question the AI missed' : 'Add question'}
         </Button>
 
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur md:left-16 lg:left-60">
@@ -248,6 +357,19 @@ function RubricForm({ assessment }: { assessment?: Assessment }) {
         </div>
       </form>
 
+      <ConfirmDialog
+        open={confirmRestart}
+        onClose={() => setConfirmRestart(false)}
+        onConfirm={() => {
+          setConfirmRestart(false);
+          setSaved(true);
+          onRestart?.();
+        }}
+        title="Upload different papers?"
+        message="The questions read from these papers, and any corrections you made, will be discarded."
+        confirmLabel="Discard and start again"
+        tone="danger"
+      />
       <ConfirmDialog
         open={blocker.state === 'blocked'}
         onClose={() => blocker.reset?.()}

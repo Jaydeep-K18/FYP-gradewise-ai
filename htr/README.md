@@ -25,6 +25,7 @@ scan (PDF/image) → pages → deskew + illumination flattening → text-line se
 | `gradewise_htr/bundle.py`, `notebooks/train_colab.ipynb` | GPU training on Colab/Kaggle |
 | `gradewise_htr/service.py` | `htr-service` (FastAPI) used by the GradeWise worker; runs the small→base cascade |
 | `gradewise_htr/cascade.py` | the cascade rule, and an offline tool to score it from saved predictions |
+| `gradewise_htr/enhance.py` | experimental line-crop cleaning (E7; not deployed: it made full pages worse); `--enhance` on evaluate, calibrate, cascade and eval_pipeline |
 | `gradewise_htr/wise.py` | WiSE-FT weight interpolation between a pretrained and a fine-tuned checkpoint (no training) |
 | `gradewise_htr/cvl.py`, `remotezip.py` | external unseen-writer benchmark: a seeded sample of CVL lines fetched by HTTP range requests |
 | `gradewise_htr/eval_pipeline.py` | end-to-end page evaluation (segmentation + recognition, optional cascade, ink coverage) |

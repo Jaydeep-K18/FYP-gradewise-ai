@@ -31,6 +31,36 @@
         "htr"
       ],
       "port": 8100
+    },
+    {
+      "name": "api-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start",
+        "-w",
+        "server"
+      ],
+      "port": 4100,
+      "env": {
+        "PORT": "4100",
+        "CLIENT_ORIGIN": "http://localhost:5174"
+      }
+    },
+    {
+      "name": "web-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "client"
+      ],
+      "port": 5174,
+      "env": {
+        "GRADEWISE_WEB_PORT": "5174",
+        "GRADEWISE_API_URL": "http://localhost:4100"
+      }
     }
   ]
 }

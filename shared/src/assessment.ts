@@ -103,3 +103,49 @@ export type AssessmentListResponse = z.infer<typeof AssessmentListResponseSchema
 /** POST /api/assessments, GET|PUT /api/assessments/:id */
 export const AssessmentResponseSchema = z.object({ assessment: AssessmentSchema });
 export type AssessmentResponse = z.infer<typeof AssessmentResponseSchema>;
+
+/* ------------------------------------------------ import from question paper + answer key */
+
+export const ImportedCriterionSchema = z.object({ description: z.string(), marks: z.number() });
+export type ImportedCriterion = z.infer<typeof ImportedCriterionSchema>;
+
+export const ImportedQuestionSchema = z.object({
+  label: z.string(),
+  text: z.string(),
+  /** null when neither paper states the marks: the teacher must enter them. */
+  maxMarks: z.number().nullable(),
+  modelAnswer: z.string(),
+  criteria: z.array(ImportedCriterionSchema),
+  /**
+   * answer_key: the marking points and their marks are written in the answer key.
+   * suggested: the AI split the key's answer into points and proposed the marks; the teacher must check them.
+   * whole_answer: no marking points were found; one point covers the whole answer.
+   */
+  criteriaSource: z.enum(['answer_key', 'suggested', 'whole_answer']),
+  gradingNotes: z.string(),
+  /** 1-based page numbers where the question and its answer were found, when known. */
+  questionPage: z.number().nullable(),
+  answerPage: z.number().nullable(),
+  /** Problems found while reading this question that the teacher should check. */
+  issues: z.array(z.string()),
+});
+export type ImportedQuestion = z.infer<typeof ImportedQuestionSchema>;
+
+/**
+ * POST /api/assessments/import (multipart: questionPaper, answerKey).
+ * A draft read by the AI from the two documents. Nothing is saved: the teacher checks and corrects
+ * it, then creates the assessment with POST /api/assessments.
+ */
+export const AssessmentImportSchema = z.object({
+  title: z.string(),
+  subject: z.string(),
+  questions: z.array(ImportedQuestionSchema),
+  /** Problems that concern the whole paper, e.g. "Attempt any four" or questions missing from the key. */
+  warnings: z.array(z.string()),
+  /** The model that read the documents, so the draft is always labelled as AI output. */
+  readBy: z.string(),
+});
+export type AssessmentImport = z.infer<typeof AssessmentImportSchema>;
+
+export const AssessmentImportResponseSchema = z.object({ import: AssessmentImportSchema });
+export type AssessmentImportResponse = z.infer<typeof AssessmentImportResponseSchema>;

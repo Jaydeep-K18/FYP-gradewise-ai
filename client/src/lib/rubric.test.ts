@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { criteriaTotal, draftSnapshot, draftTotalMarks, duplicateQuestion, emptyDraft, emptyQuestion, marksBalance, validateDraft } from './rubric';
+import { criteriaTotal, draftFromImport, draftSnapshot, draftTotalMarks, duplicateQuestion, emptyDraft, emptyQuestion, marksBalance, needsAttention, validateDraft } from './rubric';
 import type { AssessmentDraft } from './rubric';
 
 function validDraft(): AssessmentDraft {
@@ -104,5 +104,55 @@ describe('draftSnapshot', () => {
     expect(draftSnapshot(a)).toBe(draftSnapshot(b));
     b.title = 'Changed';
     expect(draftSnapshot(a)).not.toBe(draftSnapshot(b));
+  });
+});
+
+describe('draftFromImport', () => {
+  const imported = {
+    title: 'Biology test',
+    subject: 'Biology',
+    warnings: [],
+    readBy: 'gemini:test',
+    questions: [
+      {
+        label: '1',
+        text: 'Define photosynthesis.',
+        maxMarks: 2,
+        modelAnswer: 'Plants make glucose using light.',
+        criteria: [{ description: 'Uses light', marks: 2 }],
+        criteriaSource: 'answer_key' as const,
+        gradingNotes: '',
+        questionPage: 1,
+        answerPage: 1,
+        issues: [],
+      },
+      {
+        label: '2',
+        text: 'Name the powerhouse of the cell.',
+        maxMarks: null,
+        modelAnswer: 'Mitochondria',
+        criteria: [],
+        criteriaSource: 'suggested' as const,
+        gradingNotes: '',
+        questionPage: 1,
+        answerPage: null,
+        issues: ['Neither document states the marks for this question. Enter them.'],
+      },
+    ],
+  };
+
+  it('turns the reading into an editable draft, leaving unknown marks empty', () => {
+    const { draft, notes } = draftFromImport(imported);
+    expect(draft.title).toBe('Biology test');
+    expect(draft.questions.map((q) => q.maxMarks)).toEqual(['2', '']);
+    expect(draft.questions[1]!.criteria).toHaveLength(1);
+    expect(validateDraft(draft).errors['questions.1.maxMarks']).toBe('Enter the maximum marks');
+    expect(needsAttention(notes[draft.questions[0]!.key])).toBe(false);
+    expect(needsAttention(notes[draft.questions[1]!.key])).toBe(true);
+  });
+
+  it('a complete reading validates as an assessment without edits', () => {
+    const { draft } = draftFromImport({ ...imported, questions: [imported.questions[0]!] });
+    expect(validateDraft(draft).input?.questions[0]).toMatchObject({ label: '1', maxMarks: 2 });
   });
 });

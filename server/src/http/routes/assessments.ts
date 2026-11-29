@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import {
+  type AssessmentImportResponse,
   type AssessmentInput,
   AssessmentInputSchema,
   BulkApproveInputSchema,
@@ -15,15 +16,18 @@ import {
 import { type Request, Router } from 'express';
 import { Types } from 'mongoose';
 import multer from 'multer';
+import { AiError, aiConfigured } from '../../ai';
 import { config } from '../../config';
+import { logger } from '../../logger';
 import { enqueueSubmission, workerStatus } from '../../jobs/queue';
 import { Assessment, type AssessmentDoc, AuditEvent, Evaluation, type IStoredFile, Submission } from '../../models';
+import { importAssessment } from '../../services/assessmentImport';
 import { audit, deleteAssessmentCascade, refreshSubmissionStatus, studentLabelOf } from '../../services/domain';
 import { buildInsights, buildResults, buildReviewQueue, resultsToCsv } from '../../services/reports';
 import { emptyStats, statsForAssessments, submissionDTOs, toAssessmentDTO, toAssessmentSummary, toAuditDTO } from '../../services/serialize';
 import { buildPageMap, extensionFor, identityFromFileName, type ValidatedFile, validateUpload } from '../../services/uploads';
 import { getStorage } from '../../storage';
-import { badRequest, conflict, me, notFound, oid, parse } from '../errors';
+import { badRequest, conflict, HttpError, me, notFound, oid, parse } from '../errors';
 
 export const assessmentsRouter = Router();
 
@@ -79,6 +83,71 @@ assessmentsRouter.post('/', async (req, res) => {
   await audit({ action: 'assessment.created', actor: user, assessment: assessment._id, summary: `Created assessment "${assessment.title}"` });
   res.status(201).json({ assessment: await dto(assessment) });
 });
+
+const importUpload = multer({
+  dest: config.paths.tmpDir,
+  limits: { fileSize: UPLOAD_LIMITS.maxFileBytes, files: 2, fields: 0 },
+});
+
+/** AI failures while reading the papers, as messages a teacher can act on. */
+function importError(err: AiError): HttpError {
+  switch (err.kind) {
+    case 'not_configured':
+      return new HttpError(503, 'AI_NOT_CONFIGURED', 'Reading papers needs the AI to be set up (GEMINI_API_KEY in server/.env).');
+    case 'auth':
+      return new HttpError(503, 'AI_NOT_CONFIGURED', 'The AI provider rejected the API key. Check GEMINI_API_KEY.');
+    case 'rate_limited':
+      return new HttpError(429, 'AI_BUSY', 'The AI service has reached its usage limit. Try again in a minute.');
+    case 'timeout':
+      return new HttpError(504, 'AI_TIMEOUT', 'Reading the papers took too long. Try again, or upload smaller files.');
+    case 'unavailable':
+      return new HttpError(503, 'AI_UNAVAILABLE', 'The AI service is not reachable right now. Try again shortly.');
+    default:
+      return new HttpError(502, 'AI_UNREADABLE', 'The AI could not read these papers. Check that both files are the right, legible documents and try again.');
+  }
+}
+
+/**
+ * Reads a draft assessment from a question paper and an answer key. Nothing is saved: the client
+ * shows the draft for the teacher to check and correct, then creates it with POST /api/assessments.
+ */
+assessmentsRouter.post(
+  '/import',
+  importUpload.fields([
+    { name: 'questionPaper', maxCount: 1 },
+    { name: 'answerKey', maxCount: 1 },
+  ]),
+  async (req, res) => {
+    const files = (req.files ?? {}) as Record<string, Express.Multer.File[] | undefined>;
+    const temp = Object.values(files).flatMap((f) => f ?? []);
+    try {
+      const user = me(req);
+      const paperFile = files.questionPaper?.[0];
+      const keyFile = files.answerKey?.[0];
+      if (!paperFile || !keyFile) throw badRequest('Upload both the question paper and the answer key');
+      const [paper, key] = await Promise.all([
+        validateUpload(paperFile.originalname, await readFile(paperFile.path)),
+        validateUpload(keyFile.originalname, await readFile(keyFile.path)),
+      ]);
+      if (!paper.ok) throw badRequest(`Question paper: ${paper.reason}`);
+      if (!key.ok) throw badRequest(`Answer key: ${key.reason}`);
+      if (paper.file.sha256 === key.file.sha256) throw badRequest('The question paper and the answer key are the same file');
+      if (!aiConfigured()) throw importError(new AiError('not_configured', 'not configured'));
+
+      const started = Date.now();
+      const result = await importAssessment(paper.file, key.file).catch((e: unknown) => {
+        throw e instanceof AiError ? importError(e) : e;
+      });
+      logger.info(
+        { user: user.id, questions: result.questions.length, ms: Date.now() - started, readBy: result.readBy },
+        'assessment import read',
+      );
+      res.json({ import: result } satisfies AssessmentImportResponse);
+    } finally {
+      await Promise.all(temp.map((f) => rm(f.path, { force: true })));
+    }
+  },
+);
 
 assessmentsRouter.get('/:id', async (req, res) => {
   res.json({ assessment: await dto(await ownAssessment(req)) });

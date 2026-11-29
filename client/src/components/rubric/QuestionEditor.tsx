@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowUp, CircleAlert, CircleCheck, Copy, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleAlert, CircleCheck, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input, Textarea } from '@/components/ui/Field';
 import { formatMarks } from '@/lib/format';
-import { emptyCriterion, marksBalance } from '@/lib/rubric';
-import type { CriterionDraft, FieldErrors, QuestionDraft } from '@/lib/rubric';
+import { emptyCriterion, marksBalance, needsAttention } from '@/lib/rubric';
+import type { CriterionDraft, FieldErrors, ImportNote, QuestionDraft } from '@/lib/rubric';
 
 export function MarksBalanceNote({ question, error }: { question: QuestionDraft; error?: string | undefined }) {
   const b = marksBalance(question);
@@ -38,11 +39,41 @@ export function MarksBalanceNote({ question, error }: { question: QuestionDraft;
   );
 }
 
+/** What the AI was unsure about when it read this question from the papers. */
+function ImportNotice({ note }: { note: ImportNote }) {
+  const pages = [note.questionPage && `question paper p. ${note.questionPage}`, note.answerPage && `answer key p. ${note.answerPage}`].filter(Boolean).join(' · ');
+  if (!needsAttention(note)) {
+    return (
+      <p className="flex items-center gap-1.5 text-xs text-fg-subtle">
+        <Sparkles className="size-3.5" aria-hidden />
+        Read by AI from the papers{pages && ` (${pages})`}. Check it against them.
+      </p>
+    );
+  }
+  return (
+    <div role="note" className="rounded-lg border border-warn-line bg-warn-soft px-3 py-2.5 text-sm text-fg">
+      <p className="flex flex-wrap items-center gap-2 font-medium text-warn">
+        <CircleAlert className="size-4 shrink-0" aria-hidden />
+        Check this question
+        {note.suggestedSplit && <Badge tone="warn">Marks split suggested by AI</Badge>}
+        {pages && <span className="text-xs font-normal text-fg-muted">{pages}</span>}
+      </p>
+      <ul className="mt-1.5 list-disc space-y-0.5 pl-6 text-fg-muted">
+        {note.suggestedSplit && <li>The answer key does not say how the marks are split, so the AI proposed the marking points below. Make sure they match how you mark.</li>}
+        {note.issues.map((issue) => (
+          <li key={issue}>{issue}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function QuestionEditor({
   index,
   count,
   question,
   errors,
+  note,
   onChange,
   onRemove,
   onDuplicate,
@@ -52,6 +83,8 @@ export function QuestionEditor({
   count: number;
   question: QuestionDraft;
   errors: FieldErrors;
+  /** Present for questions read from uploaded papers. */
+  note?: ImportNote | undefined;
   onChange: (next: QuestionDraft) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -104,6 +137,7 @@ export function QuestionEditor({
       </div>
 
       <div className="space-y-4 p-5">
+        {note && <ImportNotice note={note} />}
         <Textarea label="Question" value={question.text} error={errors[`${p}.text`]} onChange={(e) => set('text', e.target.value)} />
         <Textarea
           label="Answer key"

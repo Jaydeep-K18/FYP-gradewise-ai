@@ -414,6 +414,103 @@ Calibration of the WiSE base model (fitted on its GNHK-val predictions, evaluate
 - The CVL labels follow the reference text, not always what was written.
 - Neither benchmark is Indian student handwriting. On the contributors' pages the models are still clearly worse; see the workflow re-run below. Only verified contributor lines (E2) can measure that.
 
+## E7 — line-crop cleaning (protocol written 2026-11-20, before any result)
+
+**Motivation.** Looking at contributor crops (W001), the recogniser receives things that are not writing:
+- notebook rules running under and through the words;
+- text showing through from the back of the sheet;
+- uneven contrast.
+
+TrOCR was pretrained on clean, white-background lines. `gradewise_htr/enhance.py` cleans each crop without binarising.
+
+**Modes.**
+- `flat`: background division at crop level and a contrast stretch.
+- `faint`: `flat`, then pixels clearly lighter than the ink fade to white.
+- `rules`: `flat`, then horizontal rule pixels are whitened only where no ink lies 4–8 px above or below. A first version that also erased rule pixels touching letters broke letters such as the "b" in "because", so it was discarded before any measurement.
+- `both`: `faint` and `rules` together.
+
+**Selection (validation only).**
+- **Model:** the deployed first-pass model `models/small`.
+- **Score:** mean of GNHK-val strict CER and CVL-val content CER. The baseline is the existing `*__wise-small-a0.75` runs.
+- **Rule:** adopt the best mode only if it lowers the score by at least 0.3 points. Otherwise keep `none`.
+- **Test confirmation:** a chosen mode is then checked once with the full deployed cascade on GNHK test and CVL test, using paired bootstrap against the current cascade predictions.
+- **Limit:** neither benchmark has ruled notebook pages like the contributors' pages. A null result here does not show that the cleaning is useless on those pages; only verified contributor lines can show that.
+
+### E7 validation results (model `models/small`)
+
+| Mode | GNHK val strict CER | CVL val content CER | Score (mean) | vs none |
+|---|---|---|---|---|
+| none (`wise-small-a0.75`) | 12.07% | 9.02% | 10.54 | — |
+| flat | 11.92% | 8.44% | **10.18** | −0.37 |
+| faint | 12.02% | 8.96% | 10.49 | −0.06 |
+| rules | 11.92% | 8.44% | **10.18** | −0.37 |
+| both | 12.21% | 8.96% | 10.59 | +0.04 |
+
+**Findings.**
+- **Fading faint pixels to white hurts:** `faint` and `both` lose most of the gain. On these benchmarks, more real faint strokes are lost than show-through is removed.
+- **Rule removal changes nothing measurable:** `rules` equals `flat` exactly on both scores. CVL has no ruled lines; on GNHK it changed a few lines' content CER only.
+- **Decision: `flat`.** The protocol did not state a tie-break; it was decided after seeing the tie. `flat` and `rules` tie, and `flat` is the simpler mode with one step fewer. `rules` stays available (`HTR_ENHANCE=rules`) to test on verified contributor lines, the only data with ruled pages.
+
+### E7 test confirmation (run once, 2026-11-20)
+
+**Set-up.**
+- Both models were re-calibrated on GNHK val crops cleaned with `flat` (`calibration-flat.json`; the fit uses validation lines only).
+- The full cascade (small → base at 0.8) was run offline on cleaned test crops.
+- It was compared with the deployed cascade's existing test predictions by a paired bootstrap over writers (2,000 resamples).
+
+**Cascade (the deployed configuration).** Positive differences mean cleaning lowered the error.
+
+| Test set | Metric | Without cleaning | With `flat` | Difference [95% CI] | p (not better) |
+|---|---|---|---|---|---|
+| GNHK test (1,906 lines, 171 writers) | strict CER | 11.94% | 11.74% | 0.20 [−0.21, 0.75] | 0.24 |
+| GNHK test | content CER | 9.43% | 9.17% | 0.26 [−0.16, 0.82] | 0.15 |
+| CVL test (566 lines, 283 unseen writers) | strict CER | 11.92% | 11.44% | **0.47 [0.08, 0.88]** | **0.011** |
+| CVL test | content CER | 8.11% | 7.66% | **0.45 [0.05, 0.85]** | **0.014** |
+
+- The base model re-read 66% of GNHK lines and 70% of CVL lines.
+- **Interpretation.** On ground-truth crops, cleaning lowers the cascade's error on both test sets. The gain is significant on unseen CVL writers and within noise on GNHK. The protocol stated no numeric pass rule for this step. The full-page check below reversed the decision.
+
+**Each model alone.** Not used for any decision; reported for completeness.
+
+| Model | GNHK strict CER, none → flat | CVL strict CER, none → flat | CVL content CER, none → flat |
+|---|---|---|---|
+| WiSE small | 14.06% → 13.83% | 13.52% → 13.71% | 9.61% → 9.88% |
+| WiSE base | 12.11% → 12.19% | 11.71% → 11.27% | 7.93% → 7.58% |
+
+- Alone, cleaning is not uniformly better. The small model is slightly worse on CVL test, although it improved on CVL val (9.02% → 8.44%), and the base model is unchanged on GNHK.
+- The cascade still gains: the small model's confidence on cleaned crops sends different lines to the base model, which reads cleaned CVL crops better. The cascade's gain should therefore not be read as "cleaning makes every model better".
+
+**Calibration on cleaned crops** (fitted on GNHK val, measured on GNHK test). It stays usable for review routing:
+
+| Model | ECE, uncalibrated → calibrated | AUROC | Same model without cleaning |
+|---|---|---|---|
+| Base | 0.224 → 0.047 | 0.887 | ECE 0.033, AUROC 0.880 |
+| Small | 0.209 → 0.040 | 0.881 | ECE 0.054, AUROC 0.886 |
+
+### E7 end-to-end check: full pages through the segmenter (run once)
+
+The app does not read ground-truth crops: it reads crops cut by the S2 segmenter. The same 60 GNHK test pages as the deployed-system run were therefore read with the deployed cascade and `flat` (`results/e2e-test60__deployed-cascade-flat.json`).
+- Segmentation was identical in both runs: 823 predicted lines, the same detection precision and recall, and the same ink coverage. Only the reading differs.
+
+| 60 GNHK test pages | Without cleaning | With `flat` |
+|---|---|---|
+| Strict CER | 16.80% | **17.67%** |
+| Strict WER | 38.3% | 39.9% |
+| Content CER | 13.84% | 14.71% |
+| Pages better / worse | — | 10 / 30 |
+
+- **Page-level paired bootstrap** (line-weighted, 4,000 resamples, same method as the S2 comparison): cleaning is **1.3 points worse [0.47, 2.39]**; no resample favours cleaning.
+
+**Decision: `flat` is not deployed; the default stays `none`.**
+- The gain on ground-truth crops does not transfer to segmenter crops, which are what the app reads, and there the harm is significant.
+- The cause is not established. On six GNHK *validation* pages, segmenter crops and ground-truth crops are darkened by the cleaning in the same way (about three times as many dark pixels), so a simple difference in pixel levels does not explain it.
+- Not tested: segmenter crops are taller and include fragments of neighbouring lines, which the contrast stretch also darkens. No variant was designed from the test pages.
+- The code and `calibration-flat.json` stay for experiments (`HTR_ENHANCE=flat`, `--enhance`). Any new variant must be chosen on validation *pages* (`eval_pipeline --split val`), not on ground-truth crops.
+
+**Lesson for the report.** A preprocessing step was chosen on line-level validation and confirmed on line-level test, yet it made the end-to-end system worse. Line-level benchmarks on ground-truth crops are not sufficient evidence for changes to what the deployed pipeline reads.
+
+**Still unknown.** Neither benchmark has notebook rules or show-through like the contributors' pages, where the problem was seen. Whether any cleaning helps there can only be measured on verified contributor lines.
+
 ## Limitations to state in the report
 
 - GradeWise-HW has **three writers**. Leave-one-writer-out results describe these three writers; they are not evidence of general performance on unseen students.

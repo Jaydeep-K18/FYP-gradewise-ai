@@ -1,5 +1,5 @@
 import { AssessmentInputSchema, sumMarks } from '@gradewise/shared';
-import type { Assessment, AssessmentInput } from '@gradewise/shared';
+import type { Assessment, AssessmentImport, AssessmentInput } from '@gradewise/shared';
 
 let keyCounter = 0;
 const newKey = (): string => `k${++keyCounter}`;
@@ -79,6 +79,42 @@ export function draftFromAssessment(a: Assessment): AssessmentDraft {
       })),
     })),
   };
+}
+
+/** What the import found out about one question; shown in the editor until the teacher saves. */
+export interface ImportNote {
+  issues: string[];
+  /** The AI proposed the marking points (the answer key does not state them). */
+  suggestedSplit: boolean;
+  questionPage: number | null;
+  answerPage: number | null;
+}
+
+/** A draft from the AI's reading of the question paper and answer key, with notes keyed by question key. */
+export function draftFromImport(imp: AssessmentImport): { draft: AssessmentDraft; notes: Record<string, ImportNote> } {
+  const notes: Record<string, ImportNote> = {};
+  const questions = imp.questions.map((q): QuestionDraft => {
+    const key = newKey();
+    notes[key] = { issues: q.issues, suggestedSplit: q.criteriaSource === 'suggested', questionPage: q.questionPage, answerPage: q.answerPage };
+    return {
+      key,
+      label: q.label,
+      text: q.text,
+      maxMarks: q.maxMarks === null ? '' : String(q.maxMarks),
+      modelAnswer: q.modelAnswer,
+      gradingNotes: q.gradingNotes,
+      criteria: q.criteria.length > 0 ? q.criteria.map((c) => ({ key: newKey(), description: c.description, marks: String(c.marks) })) : [emptyCriterion()],
+    };
+  });
+  return {
+    draft: { title: imp.title, subject: imp.subject, description: '', questions: questions.length > 0 ? questions : [emptyQuestion()] },
+    notes,
+  };
+}
+
+/** Questions the teacher should look at before saving: an issue, or marks the AI split itself. */
+export function needsAttention(note: ImportNote | undefined): boolean {
+  return Boolean(note && (note.issues.length > 0 || note.suggestedSplit));
 }
 
 /** Copy of a question as a brand-new one (no server ids, next free number). */

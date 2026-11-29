@@ -1,6 +1,6 @@
 # GradeWise AI — Status
 
-Last updated: 2026-11-19, 21:00.
+Last updated: 2026-11-20, 13:45.
 
 ## Direction
 
@@ -15,6 +15,10 @@ The core research component is **our own fine-tuned handwriting recogniser (HTR)
   3. The more confident reading is kept.
   - Both models are calibrated. Each line records which model produced it.
 - **Greedy decoding:** beam search (width 4) was no better on validation (13.23% vs 13.20% CER) and is 50% slower.
+- **Line-crop cleaning (E7, 2026-11-20): tried, not deployed.** Evening out each crop's background and stretching its contrast (`flat`):
+  - Helped on ground-truth crops: cascade GNHK strict CER 11.94% → 11.74% (not significant), CVL content CER 8.11% → 7.66% (significant).
+  - Made full pages read through the segmenter **worse**: 60 GNHK test pages, 16.8% → 17.7% CER, 1.3 points [0.5, 2.4] on a page bootstrap.
+  - Off by default. `HTR_ENHANCE=flat` keeps it available for experiments on contributor lines.
 
 ## Results
 
@@ -81,18 +85,28 @@ The cascade at 0.8 matches WiSE base while re-reading only about 66% of lines wi
   8. Teacher decision with audit trail.
   9. CSV export.
 - **Reliability fix:** the worker no longer uses `fetch` for htr-service. `fetch` aborted any paper slower than 300 s; now the worker waits up to `HTR_TIMEOUT_MS`.
+- **Assessment import (2026-11-20).** A new assessment is created by uploading the **question paper** and the **answer key** (PDF or photo). There is no blank manual form any more.
+  - `POST /api/assessments/import` sends both documents to Gemini with a strict output schema. Code then checks the draft:
+    - Question numbers are normalised to the form student answers are matched by.
+    - Marks that neither document states stay empty, and the teacher must enter them.
+    - Marking points that do not add up are flagged, never rescaled.
+    - An answer missing from the key is flagged.
+    - Splits the AI proposed itself are labelled "suggested".
+  - Nothing is saved until the teacher has checked the draft in the editor, with the originals one click away, and pressed **Create assessment**.
+  - **Verified:** in the browser on a typed test paper and key (6 questions, 2(a)/2(b), one answer deliberately missing), with both configured Gemini models, about 5–35 s per import. 27 server tests cover it.
 - **Annotation workspace:** 5,497 contributor lines with model drafts, consent per writer, verbatim transcription with history, and immutable releases.
 - **App:**
   - Line boxes on the scan; per-line confidence and the model that read the line.
   - Dashboard card showing both cascade models and every measured evaluation, including unseen writers.
   - Works without a Gemini key (manual marking).
-- **Tests:** server 49, client 51, HTR 20, all passing. Typecheck clean.
+- **Tests:** server 76, client 53, HTR 25, all passing. Typecheck clean.
 - **Deployment files:** `Dockerfile`, `htr/Dockerfile` (now ships both cascade models), `docker-compose.yml`, `docs/deployment.md`. Both images were built and smoke-tested earlier.
 
 ## Blocked on the user
 
 1. **Verify contributor lines** (app → Handwriting data). All 5,497 lines are still *pending*. Even **30–50 verified lines per writer** gives the first real CER on your own students' handwriting. About 300 per writer, plus consent and a release, unlocks **E2**: fine-tuning on real student handwriting, the main result still missing. No model output is ever used as a label.
-2. **Revoke the old Gemini key.** Add a new key to `server/.env` only when you want AI grading suggestions.
+2. **Revoke the old Gemini key** in Google AI Studio, if not already done. A new key is in `server/.env`. It was verified on 2026-11-19: both configured models are available, and `/api/health` reports `aiConfigured: true`.
+   - Free-tier terms: Google may use the content and have humans read it, and personal information must not be submitted. Use real student papers only with a billed key, or with no names in the answer text.
 3. **Deploy online.** This needs a host account: one 2–4 vCPU / 4 GB VM with `docker compose` (`docs/deployment.md`).
 4. **Disk space:** C: is about 97% full.
    - About 20 GB of the Hugging Face cache (`%USERPROFILE%\.cache\huggingface`) belongs to other projects (CLIP, BLIP, GPT-2, Qwen, a pets dataset) and can be cleared.

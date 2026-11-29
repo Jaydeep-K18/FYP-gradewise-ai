@@ -26,6 +26,7 @@ import numpy as np
 import torch
 
 from .data import load_gray, read_manifest
+from .enhance import MODES, clean_line
 from .metrics import Sample, cer_wer, error_counts, fidelity, misspelling_preservation, paired_bootstrap, writer_bootstrap
 from .recognize import Recognizer
 from .textnorm import strict
@@ -104,14 +105,14 @@ def cmd_run(a):
     with open(pred_path, "w", encoding="utf-8") as f:
         for s in range(0, len(items), 512):  # large chunks so length-sorted batching is effective
             chunk = items[s:s + 512]
-            res = rec.recognize([load_gray(it.image_path) for it in chunk], batch_size=a.batch_size)
+            res = rec.recognize([clean_line(load_gray(it.image_path), a.enhance) for it in chunk], batch_size=a.batch_size)
             for it, r in zip(chunk, res):
                 row = {"id": it.id, "writer": it.writer, "group": it.group, "ref": it.text, "hyp": r["text"],
                        "mean_logprob": r["mean_logprob"], "min_prob": r["min_prob"], "seconds": r["seconds"]}
                 rows.append(row); f.write(json.dumps(row, ensure_ascii=False) + "\n")
             print(f"{len(rows)}/{len(items)} lines, {time.time() - t0:.0f}s", flush=True)
     metrics = summarise(rows, load_dictionary())
-    metrics.update({"name": a.name, "model": rec.version, "manifest": a.manifest, "beams": a.beams,
+    metrics.update({"name": a.name, "model": rec.version, "manifest": a.manifest, "beams": a.beams, "enhance": a.enhance,
                     "device": str(rec.device), "gpu": torch.cuda.get_device_name(0) if rec.device.type == "cuda" else None,
                     "cpu": platform.processor(), "threads": torch.get_num_threads(),
                     "batch_size": a.batch_size, "wall_seconds": round(time.time() - t0, 1),
@@ -166,6 +167,7 @@ def main():
     r.add_argument("--beams", type=int, default=1); r.add_argument("--batch-size", type=int, default=8)
     r.add_argument("--limit", type=int, default=0); r.add_argument("--threads", type=int, default=0)
     r.add_argument("--quantize", action="store_true", help="dynamic int8 (CPU)")
+    r.add_argument("--enhance", choices=MODES, default="none", help="line-crop cleaning (enhance.py)")
     r.set_defaults(fn=cmd_run)
     rs = sub.add_parser("rescore"); rs.add_argument("predictions"); rs.set_defaults(fn=cmd_rescore)
     c = sub.add_parser("compare"); c.add_argument("a"); c.add_argument("b"); c.add_argument("--out", default=None)

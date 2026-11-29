@@ -17,8 +17,9 @@ from pathlib import Path
 
 
 class Calibration:
-    def __init__(self, model_dir: str | Path):
-        p = Path(model_dir) / "calibration.json"
+    def __init__(self, model_dir: str | Path, enhance: str = "none"):
+        from .enhance import calibration_file
+        p = Path(model_dir) / calibration_file(enhance)
         self.cfg = json.loads(p.read_text()) if p.exists() else None
 
     @property
@@ -47,11 +48,12 @@ def main():
     ap.add_argument("--fast", required=True); ap.add_argument("--fast-model", required=True)
     ap.add_argument("--main", required=True); ap.add_argument("--main-model", required=True)
     ap.add_argument("--threshold", type=float, default=0.8); ap.add_argument("--name", required=True)
+    ap.add_argument("--enhance", default="none", help="crop cleaning both prediction files were made with")
     a = ap.parse_args()
     from .evaluate import load_dictionary, summarise
     load = lambda p: {r["id"]: r for r in (json.loads(l) for l in open(p, encoding="utf-8"))}
     F, M = load(a.fast), load(a.main)
-    cf, cm = Calibration(a.fast_model), Calibration(a.main_model)
+    cf, cm = Calibration(a.fast_model, a.enhance), Calibration(a.main_model, a.enhance)
     rows, calls = [], 0
     for i in sorted(set(F) & set(M)):
         f = F[i]; fc = cf(f["mean_logprob"], f["min_prob"], len(f["hyp"]))
@@ -67,7 +69,7 @@ def main():
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     metrics = summarise(rows, load_dictionary())
-    metrics.update({"name": a.name, "model": f"cascade({a.fast_model} -> {a.main_model} @ {a.threshold})",
+    metrics.update({"name": a.name, "model": f"cascade({a.fast_model} -> {a.main_model} @ {a.threshold})", "enhance": a.enhance,
                     "main_model_share": calls / max(len(rows), 1)})
     Path("results", f"{a.name}.metrics.json").write_text(json.dumps(metrics, indent=2))
     s = metrics["strict"]; c = metrics["content"]

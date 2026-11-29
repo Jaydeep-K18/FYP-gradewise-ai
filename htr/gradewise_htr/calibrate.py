@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 
+from .enhance import calibration_file
 from .metrics import Sample, error_counts
 
 FEATURES = ["mean_logprob", "min_prob", "log_len"]
@@ -63,6 +64,7 @@ def main():
     ap.add_argument("--val", required=True)
     ap.add_argument("--test", default=None, help="held-out predictions for the report (the fit never uses them)")
     ap.add_argument("--model-dir", required=True); ap.add_argument("--max-bad-rate", type=float, default=0.10)
+    ap.add_argument("--enhance", default="none", help="crop cleaning the predictions were made with (enhance.py)")
     a = ap.parse_args()
     Xv, yv = load(a.val)
     lr = LogisticRegression(C=1.0, max_iter=1000).fit(Xv, yv)
@@ -76,7 +78,8 @@ def main():
     report = test_report(lr, a.test, t_best, len(yv)) if a.test else {"val_lines": int(len(yv)), "test": None}
     cal = {"type": "logistic", "features": FEATURES, "coef": lr.coef_[0].tolist(), "intercept": float(lr.intercept_[0]),
            "lowThreshold": t_best, "fitOn": a.val, "report": report}
-    Path(a.model_dir, "calibration.json").write_text(json.dumps(cal, indent=2))
+    cal["enhance"] = a.enhance
+    Path(a.model_dir, calibration_file(a.enhance)).write_text(json.dumps(cal, indent=2))
     print(json.dumps(report, indent=2))
 
 

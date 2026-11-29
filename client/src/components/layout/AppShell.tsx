@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { ClipboardCheck, FileText, GraduationCap, LayoutDashboard, LogOut, Menu, PenLine, TriangleAlert, X } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { DotBackground } from './DotBackground';
 import { useAuth } from '@/auth/AuthContext';
 import { useGlobalReviewQueue, useHealth } from '@/lib/queries';
 
@@ -76,7 +77,8 @@ export function AppShell() {
   const pending = queue.data ? queue.data.counts.required + queue.data.counts.recommended + queue.data.counts.routine : 0;
 
   return (
-    <div className="flex h-dvh bg-canvas">
+    <div className="isolate flex h-dvh bg-canvas">
+      <DotBackground />
       <aside className="hidden w-16 shrink-0 flex-col border-r border-line bg-surface p-3 md:flex lg:w-60 lg:p-4">
         <div className="mb-6 flex h-8 items-center justify-center lg:justify-start">
           <span className="lg:hidden">

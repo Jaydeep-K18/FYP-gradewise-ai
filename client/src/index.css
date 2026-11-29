@@ -24,6 +24,9 @@
   --ok-soft: #ecfdf5;
   --ok-line: #b5e8d2;
   --highlight: rgba(67, 56, 202, 0.18);
+  --dot: rgba(20, 26, 46, 0.14);
+  --dot-hot: #4338ca;
+  --dot-glow: rgba(67, 56, 202, 0.09);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -50,6 +53,9 @@
     --ok-soft: #0f2e27;
     --ok-line: #1f5e4c;
     --highlight: rgba(143, 151, 255, 0.28);
+    --dot: rgba(233, 235, 245, 0.11);
+    --dot-hot: #a9afff;
+    --dot-glow: rgba(143, 151, 255, 0.12);
   }
 }
 
@@ -114,6 +120,42 @@ dialog::backdrop {
 
 .gw-toast-in {
   animation: gw-slide-in 160ms ease-out;
+}
+
+/* Dotted background (DotBackground.tsx). Sits behind the content of an `isolate` container: the
+   plain grid everywhere, and around the pointer a soft glow with larger accent-coloured dots. */
+.gw-dots {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  --dot-gap: 22px;
+  background-image: radial-gradient(circle at center, var(--dot) 1px, transparent 1.6px);
+  background-size: var(--dot-gap) var(--dot-gap);
+}
+.gw-dots::before,
+.gw-dots::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.gw-dots::before {
+  background: radial-gradient(420px circle at var(--mx, -999px) var(--my, -999px), var(--dot-glow), transparent 70%);
+}
+.gw-dots::after {
+  background-image: radial-gradient(circle at center, var(--dot-hot) 1.7px, transparent 2.3px);
+  background-size: var(--dot-gap) var(--dot-gap);
+  -webkit-mask-image: radial-gradient(240px circle at var(--mx, -999px) var(--my, -999px), #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 75%);
+  mask-image: radial-gradient(240px circle at var(--mx, -999px) var(--my, -999px), #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 75%);
+}
+.gw-dots[data-active="true"]::before,
+.gw-dots[data-active="true"]::after {
+  opacity: 1;
+}
+@media print {
+  .gw-dots { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

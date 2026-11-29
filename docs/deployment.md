@@ -16,7 +16,17 @@ Free platform tiers do not fit htr-service, as checked on 2026-11-19:
 - **Render:** free web services have 256–512 MB of RAM, sleep after 15 minutes idle, and background workers are not free. Sources: [Render: platforms with a free tier](https://render.com/articles/platforms-with-a-real-free-tier-for-developers-in-2026), [Render pricing review](https://jwatte.com/blog/render-com-platform-review/).
 - **Hugging Face:** the docs list free "CPU basic" Spaces as 2 vCPU / 16 GB, but the same docs say compute (Docker) Spaces need a paid plan, and users report free Docker Spaces being restricted. Sources: [Spaces overview](https://huggingface.co/docs/hub/en/spaces-overview), [community thread](https://discuss.huggingface.co/t/official-community-complaint-revert-free-cpu-basic-spaces-and-remove-anti-developer-sdk-restrictions/177703).
 
-Verify both before relying on them.
+- **Vercel (Hobby, free):** only part of the app fits ([function limits](https://vercel.com/docs/functions/limitations), [Hobby plan](https://vercel.com/docs/plans/hobby), [Daemons](https://vercel.com/kb/guide/vercel-daemons), checked 2026-11-19).
+  - **Functions:** at most 300 s, 2 GB and 1 vCPU, with a 4.5 MB request body.
+  - **Shared monthly quota:** 4 active CPU-hours.
+  - **Daemons (background workers):**
+    - Beta.
+    - No persistent storage.
+    - Hobby quota: 420 GB-hours of memory per month, so a 1 GiB worker running all month (about 720 GB-hours) stops around day 17.
+  - **What fits:** the React client could be served from Vercel, with a rewrite of `/api/*` to the VM. The client uses a relative `/api` with `SameSite=Lax` cookies, so it must stay same-origin.
+  - **What doesn't fit:** htr-service (about 2 GB for both cascade models, minutes of CPU per paper) and the worker belong on the VM.
+
+Verify all of these before relying on them.
 
 A single Linux VM with **2–4 vCPU / 4 GB RAM** runs everything; raise `OMP_NUM_THREADS` to the number of vCPUs for faster pages, using the [GitHub Student Developer Pack](https://education.github.com/pack) cloud credits or any small paid VM:
 
@@ -52,6 +62,7 @@ Then put HTTPS in front of port 4000, for example Caddy (`caddy reverse-proxy --
 | `HTR_MODEL` | htr | default `/srv/models/current` | deployed (main) model folder |
 | `HTR_FAST_MODEL` | htr | default `/srv/models/small` | first-pass model of the cascade; `none` = single model |
 | `HTR_CASCADE_THRESHOLD` | htr | default `0.8` | lines whose first-pass calibrated confidence is below this are re-read by the main model |
+| `HTR_ENHANCE` | htr | default `none` | experimental line-crop cleaning (E7). It made full pages worse, so leave it off; a mode needs its own `calibration-<mode>.json` |
 | `HTR_ILLEGIBLE_BELOW` | app | default `0.15` | lines below this confidence reach the grader as `[illegible]` |
 | `HTR_MIN_INK_COVERAGE` | app | default `0.85` | pages where less of the writing was placed in a read line are flagged for review |
 
