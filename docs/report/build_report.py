@@ -218,7 +218,7 @@ TBL([["What was measured", "Result"],
      ["Evidence checking", "37 of 37 AI quotes verified on typed Hindi, Marathi, Gujarati and English answers"],
      ["Reading speed", "0.41 lines/s on the laptop CPU; <b>24.9 lines/s</b> on a free Colab T4 GPU in half "
       "precision (same accuracy: 11.89% vs 11.94% CER)"],
-     ["Automated tests", "server 92, client 56, handwriting package 28 — all passing (Section 13)"]],
+     ["Automated tests", "server 94, client 56, handwriting package 29 — all passing (Section 13)"]],
     [78, 92])
 H3("What is new compared with published work")
 P("The literature survey of six key papers found eight gaps (G1–G8, Section 4). GradeWise AI addresses each "
@@ -646,8 +646,8 @@ P("Reading and line finding overlap (pages are segmented ahead while earlier pag
   "to the larger of the two. Line finding assumes an 8-core CPU like the laptop's. The range for reading allows "
   "for real papers sending more lines to the larger model than GNHK does. Grading time is excluded: it depends on "
   "the AI provider's rate limits. These are projections, not end-to-end measurements of the application on a GPU "
-  "host. Long papers could also get under 5 minutes by moving the text detector to the GPU (measured above, not yet "
-  "a service setting).",
+  "host. Long papers could also get under 5 minutes by moving the text detector to the GPU as well "
+  "(HTR_DETECTOR_GPU, measured above on Colab).",
   "small")
 H3("New opt-in settings (production defaults unchanged)")
 TBL([["Setting", "Effect", "Verified"],
@@ -655,8 +655,27 @@ TBL([["Setting", "Effect", "Verified"],
       "lines identical"],
      ["HTR_BATCH_SIZE=16", "Lines per GPU batch (default 8)", "Batch sweep 1–64 on the T4"],
      ["HTR_SEGMENT_WORKERS=4", "Finds lines of upcoming pages in parallel processes, sharing the CPU cores",
-      "Identical lines (automated test and a real 3-page check); 4.06 → 2.05 s per page on the laptop"]],
+      "Identical lines (automated test and a real 3-page check); 4.06 → 2.05 s per page on the laptop"],
+     ["HTR_DETECTOR_GPU=1", "Text detector on a CUDA GPU (needs onnxruntime-gpu); falls back to CPU",
+      "Colab T4: 4.46 → 1.65 s per page, identical boxes on 60 pages; fallback tested"],
+     ["GRADING_CONCURRENCY=6", "A paper's grading calls are sent together, under the per-minute AI limit (on by "
+      "default; 1 = one after another)", "Real Gemini test: 30.5 → 14.4 s for 4 calls, identical marks; 2 unit tests"]],
     [40, 72, 58])
+H3("Faster grading")
+P("Grading used to send a paper's AI calls one after another: a 15-question paper makes 3 groups × 2 runs = 6 calls "
+  "of about 7–8 s each, so about 45 s per paper. The calls are independent, so they are now sent together (at most "
+  "six at a time) and still pass through the rate limiter, so the quota is never exceeded. Results are collected by "
+  "position, so marks, evidence and review routing are exactly what the sequential order gave. Measured with the "
+  "real Gemini key on a made-up two-question test: <b>30.5 s → 14.4 s</b> with identical marks, even though one call "
+  "hit a temporary Gemini error and was retried.")
+H3("What did not help on the laptop")
+TBL([["Tried on a real 3-page paper (77 lines), laptop CPU", "Time", "Effect"],
+     ["Cascade threshold 0.8 (default): 50 lines re-read by the large model", "237.4 s", "—"],
+     ["Cascade threshold 0.6: 43 lines re-read", "225.3 s (5% faster)", "7 of 77 readings changed: <b>not adopted</b>"]],
+    [92, 34, 44])
+P("On real student papers most lines fall below both thresholds, so a lower threshold saves little time. Earlier, "
+  "int8 quantisation was rejected (+10.7 CER points). On this CPU the large model costs about 3.5 s per line; "
+  "only a GPU removes that.", "small")
 H2("Reliability")
 BUL(["Worker no longer uses a 300-second HTTP fetch to the handwriting service; long papers no longer restart from "
      "scratch (72 min with 3 attempts → one attempt).",
@@ -709,10 +728,10 @@ BUL(["<b>Validation first, test once.</b> Every model choice was made on validat
 H1("Testing and evaluation")
 H2("Automated tests (all passing, 5 December 2026)")
 TBL([["Suite", "Tests", "What they cover"],
-     ["Server (Vitest + Supertest + in-memory MongoDB)", "92", "API integration (auth, ownership, uploads, decisions, "
+     ["Server (Vitest + Supertest + in-memory MongoDB)", "94", "API integration (auth, ownership, uploads, decisions, "
       "audit, CSV), assessment import, pipeline units, review routing, HTR client, quote verification, multilingual"],
      ["Client (Vitest + Testing Library)", "56", "Rubric editor, review panels, answer-text editor, formatting, queries"],
-     ["Handwriting package (pytest)", "28", "Data loading, metrics, geometry, segmentation, calibration, speed settings "
+     ["Handwriting package (pytest)", "29", "Data loading, metrics, geometry, segmentation, calibration, speed settings "
       "(parallel line finding gives identical lines)"],
      ["TypeScript type check", "clean", "All three workspaces"]],
     [56, 14, 100])
@@ -757,8 +776,8 @@ H1("Decisions left to the project owner")
 TBL([["Decision", "Options and measured trade-off", "Current setting"],
      ["Grading questions per AI call", "1 per call: quotes verified 99%; 6 per call: 92–95%, fewer calls. 10 of 14 "
       "papers got the same totals either way.", "6 per call"],
-     ["Cascade threshold", "0.8: GNHK val CER 9.49%, base re-reads 66% of lines. 0.6: 9.86%, re-reads 43%, 33 vs 24.9 "
-      "lines/s on the T4.", "0.8"],
+     ["Cascade threshold (decided)", "0.6 is 33 vs 24.9 lines/s on the T4 (GNHK val CER 9.86% vs 9.49%), but on a "
+      "real paper on the laptop only 5% faster with 7 of 77 lines changed.", "0.8 kept"],
      ["Hosting", "A 2–4 vCPU / 4 GB VM runs everything on CPU (slow reading); a GPU host is needed for the speed target.",
       "Not deployed"]],
     [38, 100, 32])

@@ -491,11 +491,11 @@ ch.value_axis.tick_labels.font.color.rgb = MUTED
 ch.value_axis.maximum_scale = 40
 ch.value_axis.major_gridlines.format.line.color.rgb = RGBColor(0xE6, 0xE6, 0xE6)
 text(s, 0.6, 5.45, 6.6, 1.4, [[("Same accuracy: ", {"bold": True}), ("fp32 GPU output identical to the laptop on all 1,906 lines; "
-                                                                        "fp16 CER 11.89% vs 11.94%. Threshold 0.6 is an owner decision (+0.3 CER).", {})]],
+                                                                        "fp16 CER 11.89% vs 11.94%. Threshold 0.6 tested on a real paper: only 5% faster, 7 of 77 lines changed, so 0.8 stays.", {})]],
      size=13, color=MUTED)
 opt = [("60×", "faster reading on a free T4 GPU in half precision than on the laptop CPU"),
        ("2.0×", "faster line finding with 4 parallel processes (4.06 → 2.05 s/page), identical lines"),
-       ("1 try", "per paper after fixing a 300 s timeout (was 72 min with 3 attempts)")]
+       ("2×", "faster grading: a paper's AI calls sent together (30.5 → 14.4 s), identical marks")]
 for i, (big, lab) in enumerate(opt):
     y = 1.75 + i * 1.12
     card(s, 7.5, y, 5.25, 0.98, fill=LIGHT)
@@ -509,7 +509,9 @@ footer(s, n)
 s.notes_slide.notes_text_frame.text = (
     "Measured: laptop 37.8 minutes for two real 14-15 page papers. On a Colab T4 with public GNHK data, 60 full pages in "
     "355.6 s; after reading moves to the GPU, finding lines on the CPU becomes the bottleneck. The 15-paper numbers are "
-    "projections from these measured rates, not an end-to-end run on a GPU host.")
+    "projections from these measured rates, not an end-to-end run on a GPU host. Also fixed: a 300 s timeout made long "
+    "papers restart (72 min, 3 attempts); now one attempt. HTR_DETECTOR_GPU=1 moves line finding to the GPU too "
+    "(4.46 to 1.65 s per page on Colab, identical lines).")
 
 # ---------------------------------------------------------------------------------------------- 14 phases
 s = new()
@@ -539,9 +541,9 @@ s.notes_slide.notes_text_frame.text = (
 s = new()
 n = nxt()
 title(s, "Testing and evaluation", "Automated tests all passing on 5 December 2026")
-tests = [("92", "server tests", "API integration with in-memory MongoDB: auth, ownership, uploads, decisions, audit, CSV, pipeline, routing"),
+tests = [("94", "server tests", "API integration with in-memory MongoDB: auth, ownership, uploads, decisions, audit, CSV, pipeline, routing"),
          ("56", "client tests", "Rubric editor, review panels, answer-text editor, formatting and queries"),
-         ("28", "handwriting tests", "Data, metrics, geometry, segmentation, calibration and speed settings")]
+         ("29", "handwriting tests", "Data, metrics, geometry, segmentation, calibration and speed settings")]
 for i, (big, lab, b) in enumerate(tests):
     x = 0.6 + i * 4.1
     card(s, x, 1.85, 3.9, 2.45, fill=INDIGO_T)
@@ -581,7 +583,7 @@ bullets(s, 7.05, 2.55, 5.5, 4.2, [
 footer(s, n)
 s.notes_slide.notes_text_frame.text = (
     "We do not claim that the AI marks more accurately or more fairly than a teacher. Owner decisions still open: "
-    "grading questions per AI call (1 or 6) and the cascade threshold (0.8 or 0.6).")
+    "grading questions per AI call (1 or 6). The cascade threshold was tested on a real paper and stays at 0.8.")
 
 # ---------------------------------------------------------------------------------------------- 17 conclusion
 s = new(dark=True)
