@@ -1,4 +1,4 @@
-import type { Extraction } from '@gradewise/shared';
+import { htrReadsLanguage, type Extraction } from '@gradewise/shared';
 import { getAiProvider } from '../ai';
 import type { AiProvider } from '../ai/types';
 import { config } from '../config';
@@ -6,7 +6,7 @@ import { logger } from '../logger';
 import { Assessment, Evaluation, Submission } from '../models';
 import { getStorage } from '../storage';
 import { extractAnswers } from './extract';
-import { extractWithHtr, HtrServiceError } from './htr';
+import { extractWithHtr, HtrServiceError, scriptNotSupportedExtraction, type HtrProgress } from './htr';
 import { gradeAnswers } from './grade';
 import { normalizeText } from './text';
 
@@ -44,7 +44,7 @@ export async function processSubmission(submissionId: string, providerOverride?:
   /* ---- stage 1: document processing ---- */
   let extraction: Extraction | null = submission.extraction;
   if (!extraction) {
-    await Submission.updateOne({ _id: submission._id }, { $set: { status: 'extracting', error: null } });
+    await Submission.updateOne({ _id: submission._id }, { $set: { status: 'extracting', error: null, progress: null } });
     const storage = getStorage();
     const files = await Promise.all(
       submission.files.map(async (f) => {
@@ -55,9 +55,21 @@ export async function processSubmission(submissionId: string, providerOverride?:
         }
       }),
     );
-    if (config.htr.engine === 'htr' && !provider.isMock) {
+    if (config.htr.engine === 'htr' && !provider.isMock && !htrReadsLanguage(assessment.answerLanguage)) {
+      // The handwriting model reads English only: rather than grade a misreading of Hindi, Marathi or
+      // Gujarati, every answer goes to the teacher, who can read the scan or type the answer in.
+      extraction = scriptNotSupportedExtraction(assessment.questions, submission.pages.length);
+    } else if (config.htr.engine === 'htr' && !provider.isMock) {
       try {
-        extraction = await extractWithHtr(assessment.questions, files, submission.pages);
+        // Page-by-page reading progress for the batch view (written only when it changes).
+        let last = '';
+        const onProgress = (p: HtrProgress) => {
+          const key = `${p.pagesRead}/${p.pages}/${p.waiting}`;
+          if (key === last) return;
+          last = key;
+          void Submission.updateOne({ _id: submission._id }, { $set: { progress: { ...p, updatedAt: new Date() } } }).catch(() => undefined);
+        };
+        extraction = await extractWithHtr(assessment.questions, files, submission.pages, onProgress);
       } catch (err) {
         if (err instanceof HtrServiceError && err.permanent) throw new PermanentProcessingError(err.message, { cause: err });
         throw err;
@@ -84,7 +96,7 @@ export async function processSubmission(submissionId: string, providerOverride?:
   }
 
   /* ---- stage 2: rubric grading + review routing ---- */
-  await Submission.updateOne({ _id: submission._id }, { $set: { status: 'grading' } });
+  await Submission.updateOne({ _id: submission._id }, { $set: { status: 'grading', progress: null } });
   const answersById = new Map(extraction.answers.map((a) => [a.questionId, a]));
   const items = assessment.questions.map((question) => {
     const answer = answersById.get(String(question._id));
@@ -94,6 +106,8 @@ export async function processSubmission(submissionId: string, providerOverride?:
   const graded = await gradeAnswers(provider, items, extraction.pageQuality, {
     runs: config.grading.runs,
     questionsPerCall: config.grading.questionsPerCall,
+    concurrency: config.grading.concurrency,
+    answerLanguage: assessment.answerLanguage ?? 'en',
   });
 
   for (const [order, question] of assessment.questions.entries()) {

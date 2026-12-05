@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import type { ExtractedAnswer, Extraction, PageQuality, PageRef, RecognizedLine } from '@gradewise/shared';
@@ -73,7 +74,51 @@ function postMultipart(url: URL, body: Buffer, headers: Record<string, string>, 
   });
 }
 
-export async function callHtrService(file: ExtractionFile): Promise<ServiceResult> {
+/**
+ * htr-service reads one paper at a time. Sending several at once made each paper's time limit run
+ * while it waited behind the others, so long papers timed out unread. One call at a time per worker:
+ * the limit then covers reading this paper only.
+ */
+let htrQueue: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = htrQueue.then(task, task);
+  htrQueue = run.catch(() => undefined);
+  return run;
+}
+
+export interface HtrProgress {
+  pagesRead: number;
+  pages: number;
+  /** True while the paper waits for another paper to finish (in this worker or in htr-service). */
+  waiting: boolean;
+}
+const PROGRESS_POLL_MS = 5000;
+
+/** Pages read so far for one transcribe request, or null if the service cannot say (older service, not started). */
+async function readProgress(requestId: string): Promise<{ pagesRead: number; waiting: boolean } | null> {
+  try {
+    const res = await fetch(`${config.htr.serviceUrl}/v1/progress/${requestId}`, {
+      headers: config.htr.token ? { 'X-HTR-Token': config.htr.token } : {},
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { pagesRead?: unknown; waiting?: unknown };
+    return typeof body.pagesRead === 'number' ? { pagesRead: body.pagesRead, waiting: body.waiting === true } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** At least HTR_TIMEOUT_MS, and 5 minutes per page for long papers read on a CPU (0 pages = unknown). */
+export function htrTimeoutMs(pageCount: number): number {
+  return Math.max(config.htr.timeoutMs, pageCount * 5 * 60_000);
+}
+
+export async function callHtrService(
+  file: ExtractionFile,
+  pageCount = 0,
+  onProgress?: (p: { pagesRead: number; waiting: boolean }) => void,
+): Promise<ServiceResult> {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(file.data)], { type: file.mimeType }), file.name);
   // Let the platform encode the multipart body, then send it ourselves.
@@ -81,9 +126,22 @@ export async function callHtrService(file: ExtractionFile): Promise<ServiceResul
   const body = Buffer.from(await encoded.arrayBuffer());
   const headers: Record<string, string> = { 'Content-Type': encoded.headers.get('content-type') ?? 'multipart/form-data' };
   if (config.htr.token) headers['X-HTR-Token'] = config.htr.token;
+  // Lets the worker ask how many pages have been read while the request is open.
+  const requestId = randomUUID();
+  headers['X-Request-Id'] = requestId;
+  onProgress?.({ pagesRead: 0, waiting: true });
   let res: { status: number; text: string };
   try {
-    res = await postMultipart(new URL(`${config.htr.serviceUrl}/v1/transcribe`), body, headers, config.htr.timeoutMs);
+    res = await oneAtATime(async () => {
+      const timer = onProgress
+        ? setInterval(() => void readProgress(requestId).then((p) => p && onProgress(p)), PROGRESS_POLL_MS)
+        : undefined;
+      try {
+        return await postMultipart(new URL(`${config.htr.serviceUrl}/v1/transcribe`), body, headers, htrTimeoutMs(pageCount));
+      } finally {
+        clearInterval(timer);
+      }
+    });
   } catch (err) {
     throw new HtrServiceError(`Handwriting recognition service unreachable at ${config.htr.serviceUrl}: ${(err as Error).message}`, false);
   }
@@ -130,9 +188,201 @@ export interface PagedLine extends ServiceLine {
   page: number;
 }
 
+/* ------------------------------------------------- question-text anchors */
+
+// Function words and answer markers: they say nothing about which question a line copies.
+const STOP = new Set(
+  'the and for with that this are was were from into its their them they there these those then than how what why which when where who whom does did can could any each also has have had been being such about between using use used all not but our your you per via ans que ques answer question'.split(
+    ' ',
+  ),
+);
+
+/** Lower-cased content words of a line or question (letters of any script; words with digits and short words dropped). */
+export function contentTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ') // \p{M}: Indic vowel signs are combining marks
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !/\p{N}/u.test(t) && !STOP.has(t)); // "q13", "2fmax": markers and formulae
+}
+
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** Same word allowing for misreadings and word endings: "multiplicing" ~ "multiplexing", "samplely" ~ "sampling". */
+export function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)) return true;
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 3) return false;
+  return editDistance(a, b) <= Math.floor(Math.max(a.length, b.length) * 0.3);
+}
+
+/**
+ * Thresholds for locating an answer whose question number was not read. PROVISIONAL: set by inspecting
+ * two real 14–15 page papers (docs/HTR_AND_EXTRACTION_IMPROVEMENTS.md); every answer located this way is
+ * routed for review, so a wrong placement is shown to the teacher rather than graded silently.
+ */
+export const ANCHOR_THRESHOLDS = {
+  /** Copied question: at least this many of the question's words, in its order... */
+  copyMinWords: 4,
+  /** ...carrying at least this much distinctiveness (sum of word weights, see questionWeights)... */
+  copyMinWeight: 8,
+  /** ...and at least this share of the copied lines' words must be question words. */
+  copyMinPrecision: 0.6,
+  /** A copy this complete is trusted anywhere on the paper (answers written out of order). */
+  strongCopyMinWords: 7,
+  strongCopyMinWeight: 15,
+  /** Heading worded like the question ("Importance of sampling & quantisation"), any word order. */
+  headingMinWords: 2,
+  headingMinWeight: 5,
+  headingMinPrecision: 0.75,
+  headingMaxWords: 10,
+  /** The best question must beat the runner-up by this much weight, or the line is ambiguous. */
+  margin: 1.5,
+  /** Lines (from the anchor line on) that may hold the copied question. */
+  window: 3,
+  /** Weaker evidence (partial copy, heading) is trusted only for one of the next this-many questions still to be found. */
+  sequenceSlack: 2,
+} as const;
+
+export interface QuestionAnchor {
+  question: number;
+  kind: 'copy' | 'heading';
+  /** Question words found on the line(s). */
+  words: number;
+  weight: number;
+  /** A near-complete copy of the question: trusted even out of sequence. */
+  strong: boolean;
+}
+
+/** Ordered fuzzy match of line words against question words, maximising total weight. */
+function weightedLcs(w: string[], q: string[], weights: number[]): { weight: number; words: number } {
+  const S = Array.from({ length: w.length + 1 }, () => new Array<number>(q.length + 1).fill(0));
+  const C = Array.from({ length: w.length + 1 }, () => new Array<number>(q.length + 1).fill(0));
+  for (let i = 1; i <= w.length; i++) {
+    for (let j = 1; j <= q.length; j++) {
+      let s = S[i - 1]![j]!;
+      let c = C[i - 1]![j]!;
+      if (S[i]![j - 1]! > s) {
+        s = S[i]![j - 1]!;
+        c = C[i]![j - 1]!;
+      }
+      if (sameWord(w[i - 1]!, q[j - 1]!) && S[i - 1]![j - 1]! + weights[j - 1]! > s) {
+        s = S[i - 1]![j - 1]! + weights[j - 1]!;
+        c = C[i - 1]![j - 1]! + 1;
+      }
+      S[i]![j] = s;
+      C[i]![j] = c;
+    }
+  }
+  return { weight: S[w.length]![q.length]!, words: C[w.length]![q.length]! };
+}
+
+/** Unordered match: each distinct line word that is one of the question's words, with that word's weight. */
+function bagMatch(w: string[], q: string[], weights: number[]): { weight: number; words: number } {
+  let weight = 0;
+  let words = 0;
+  for (const t of new Set(w)) {
+    let best = -1;
+    q.forEach((x, j) => {
+      if (weights[j]! > best && sameWord(t, x)) best = weights[j]!;
+    });
+    if (best >= 0) {
+      weight += best;
+      words += 1;
+    }
+  }
+  return { weight, words };
+}
+
+/** Distinctiveness of each question word: words shared by many questions ("explain", "signal") count for less. */
+function questionWeights(tokens: string[][]): number[][] {
+  const n = tokens.length;
+  return tokens.map((qt) => qt.map((t) => Math.log(1 + n / Math.max(1, tokens.filter((o) => o.some((x) => sameWord(x, t))).length))));
+}
+
+/**
+ * For each line, the question whose wording the student appears to have written there, if any.
+ * - copy: several of the question's words, in order, over up to three lines made mostly of question words,
+ *   beginning on this line with the question's opening words.
+ * - heading: a short line made almost only of the question's words, in any order.
+ * Returns every question that qualifies, best first; clearBest picks one only if it is clearly ahead.
+ * The caller decides whether to use an anchor (sequence, written markers elsewhere on the paper).
+ */
+export function findQuestionAnchors(questions: { text?: string }[], lines: Pick<PagedLine, 'text'>[]): QuestionAnchor[][] {
+  const T = ANCHOR_THRESHOLDS;
+  const qTokens = questions.map((q) => contentTokens(q.text ?? ''));
+  const qWeights = questionWeights(qTokens);
+  const lTokens = lines.map((l) => contentTokens(l.text));
+  return lines.map((_, i) => {
+    const own = lTokens[i]!;
+    if (!own.length) return [];
+    const scored = qTokens.map((qt, qi): QuestionAnchor | null => {
+      if (!qt.length) return null;
+      const wts = qWeights[qi]!;
+      let copy: { words: number; weight: number } | null = null;
+      if (weightedLcs(own, qt.slice(0, 10), wts.slice(0, 10)).words >= 2) {
+        let window: string[] = [];
+        for (let k = 0; k < T.window && i + k < lines.length; k++) {
+          window = window.concat(lTokens[i + k]!);
+          const m = weightedLcs(window, qt, wts);
+          if (m.words >= T.copyMinWords && m.weight >= T.copyMinWeight && m.words / window.length >= T.copyMinPrecision && (!copy || m.weight > copy.weight)) copy = m;
+        }
+      }
+      if (copy) return { question: qi, kind: 'copy', ...copy, strong: copy.words >= T.strongCopyMinWords && copy.weight >= T.strongCopyMinWeight };
+      if (own.length > T.headingMaxWords) return null;
+      const h = bagMatch(own, qt, wts);
+      if (h.words >= T.headingMinWords && h.weight >= T.headingMinWeight && h.words / new Set(own).size >= T.headingMinPrecision) return { question: qi, kind: 'heading', ...h, strong: false };
+      return null;
+    });
+    return scored.filter((s): s is QuestionAnchor => s !== null).sort((a, b) => b.weight - a.weight);
+  });
+}
+
+/**
+ * The best of a line's candidate questions among those allowed, or null when it is not clearly ahead of
+ * the next allowed one: two similar questions ("noise reduction in speech" fits Q9 and Q17) are never guessed.
+ */
+export function clearBest(candidates: QuestionAnchor[], allowed: (question: number) => boolean = () => true): QuestionAnchor | null {
+  const c = candidates.filter((a) => allowed(a.question));
+  if (!c.length) return null;
+  return c[1] && c[0]!.weight - c[1].weight < ANCHOR_THRESHOLDS.margin ? null : c[0]!;
+}
+
+/**
+ * Numbers at the start of a line that may be a misread question marker: "89." (Q9), "913." (Q13),
+ * "820." (Q20), "- Q 13", "8 17". A single bare digit ("2 Band pass") is a list item, never a hint.
+ */
+export function numberHints(text: string): number[] {
+  const m = /^[^\p{L}\p{N}]{0,3}(\p{L}{1,2}\s?)?(\d{1,3})(?:\s+(\d{1,2})(?!\d))?/u.exec(text.trim());
+  if (!m) return [];
+  const [, letters, g, next] = m;
+  const out = new Set<number>();
+  if (g!.length >= 2) {
+    out.add(Number(g));
+    out.add(Number(g!.slice(1)));
+  } else if (letters) out.add(Number(g));
+  if (next) out.add(Number(next));
+  return [...out];
+}
+
+/** How an 'inferred' answer's start was found (see ExtractedAnswer.located). */
+export interface Located {
+  method: 'question_copy' | 'question_heading' | 'question_number';
+  /** The question number as read, when it disagreed with the copied question text. */
+  numberRead: string | null;
+}
+
 export interface Association {
   /** Per question (same order as `questions`): lines, their answer text (label stripped) and how the question was located. */
-  answers: { lines: PagedLine[]; texts: string[]; segments: { text: string; line: PagedLine }[]; labelMatch: 'explicit' | 'inferred' | 'missing' }[];
+  answers: { lines: PagedLine[]; texts: string[]; segments: { text: string; line: PagedLine }[]; labelMatch: 'explicit' | 'inferred' | 'missing'; located?: Located }[];
   unassigned: PagedLine[];
 }
 
@@ -143,9 +393,18 @@ export interface Association {
  *   later question not yet started (inferred); otherwise it is answer text (e.g. a numbered list).
  * - A line that is only a number ("2") starts an answer only if it is exactly the next question (inferred).
  * - With a single question and no marker, every line belongs to it (inferred).
- * Nothing is matched by content similarity: an ambiguous paper is routed to the teacher instead.
+ * When a question's number was not read (students' "Q1" read as "all", "Q9" as "89."), its answer can also
+ * start where the student wrote the question's wording (findQuestionAnchors) or a partly read number:
+ * - a near-complete copy of the question starts it anywhere on the paper;
+ * - a partial copy, a heading, or a partly read number only if it is one of the next questions still to be
+ *   found, so an answer that merely mentions another question's words does not jump ahead;
+ * - a written number is overruled only when the line clearly copies a different, unmarked question AND the
+ *   number is doubtful (that number already appeared earlier, or the line hardly matches its question).
+ * All of these are 'inferred' with `located` set, and routed for review. Questions too alike to tell
+ * apart are never guessed.
  */
-export function associate(questions: Pick<IQuestion, 'label'>[], lines: PagedLine[]): Association {
+export function associate(questions: (Pick<IQuestion, 'label'> & { text?: string })[], lines: PagedLine[]): Association {
+  const T = ANCHOR_THRESHOLDS;
   const keys = questions.map((q) => labelKey(q.label));
   const answers: Association['answers'] = questions.map(() => ({ lines: [], texts: [], segments: [], labelMatch: 'missing' }));
   const unassigned: PagedLine[] = [];
@@ -154,26 +413,90 @@ export function associate(questions: Pick<IQuestion, 'label'>[], lines: PagedLin
     const qi = keys.indexOf(key);
     return qi < 0 && /[a-z]$/.test(key) ? keys.indexOf(key.slice(0, -1)) : qi; // "2a" written, question labelled "2"
   };
+  const labels = lines.map((l) => matchLabel(l.text));
+  const strongAt = labels.map((m) => (m?.strength === 'strong' ? indexOf(m.key) : -1));
   // When the student writes explicit markers ("Q4", "Ans 2"), bare numbers are list items, never answer starts.
-  const paperUsesStrongMarkers = lines.some((l) => {
-    const m = matchLabel(l.text);
-    return m?.strength === 'strong' && indexOf(m.key) >= 0;
+  const paperUsesStrongMarkers = strongAt.some((qi) => qi >= 0);
+  const candidates = questions.length > 1 ? findQuestionAnchors(questions, lines) : lines.map(() => []);
+  // Judged against every question: used where the reading position is not yet known.
+  const anchors = candidates.map((c) => clearBest(c));
+  const qTokens = questions.map((q) => contentTokens(q.text ?? ''));
+  const wordsOf = (qi: number, i: number) => {
+    const lt = contentTokens(lines[i]!.text);
+    return lt.filter((t) => qTokens[qi]!.some((x) => sameWord(t, x))).length;
+  };
+  // A written number contradicted by the wording on its own line (e.g. "Q13! Image processing for
+  // agricultural satellite image" when Q18 is the satellite question).
+  const overruled = strongAt.map((x, i) => {
+    const a = anchors[i];
+    if (x < 0 || !a || a.question === x || strongAt.some((y, j) => j !== i && y === a.question)) return null;
+    const repeated = strongAt.some((y, j) => j < i && y === x);
+    return repeated || wordsOf(x, i) * 2 <= a.words ? a : null;
   });
+  // A near-complete copy elsewhere outranks weaker evidence for the same question; the best copy wins.
+  const bestStrong = new Map<number, number>();
+  for (const a of anchors) if (a?.strong) bestStrong.set(a.question, Math.max(bestStrong.get(a.question) ?? 0, a.weight));
+  const bestStrongAt = new Map<number, number>();
+  anchors.forEach((a, i) => {
+    if (a?.strong && a.weight >= bestStrong.get(a.question)! && !bestStrongAt.has(a.question)) bestStrongAt.set(a.question, i);
+  });
+  // A misread number ("Q1$p" written for Q14) must not take its question from the student's real answer.
+  // When neither the marker line nor the next shares a word with that question, the marker is ignored
+  // (the line stays with the current answer) if the question's text is clearly copied out elsewhere, or if
+  // the number is far out of order between the markers around it (Q1 between Q12 and Q16).
+  const doubtful = strongAt.map((x, i) => {
+    if (x < 0 || overruled[i] || !qTokens[x]!.length || wordsOf(x, i) > 0 || (i + 1 < lines.length && wordsOf(x, i + 1) > 0)) return false;
+    const copyAt = bestStrongAt.get(x);
+    if (copyAt !== undefined && Math.abs(copyAt - i) > T.window) return true;
+    const before = strongAt.slice(0, i).filter((y, j) => y >= 0 && !overruled[j]);
+    const after = strongAt.slice(i + 1).filter((y, j) => y >= 0 && !overruled[i + 1 + j]);
+    const prev = before[before.length - 1];
+    const next = after[0];
+    return prev !== undefined && x < prev - T.sequenceSlack && (next === undefined || x < next - T.sequenceSlack);
+  });
+  // Questions whose number the student wrote and the reader read: their start is known, never inferred.
+  const marked = new Set(strongAt.filter((qi, i) => qi >= 0 && !overruled[i] && !doubtful[i]));
   let current = -1;
-  for (const line of lines) {
-    const m = matchLabel(line.text);
+  const expected = () => {
+    const out: number[] = [];
+    for (let q = current + 1; q < questions.length && out.length < T.sequenceSlack; q++) if (!started.has(q) && !marked.has(q)) out.push(q);
+    return out;
+  };
+  const begin = (qi: number, labelMatch: 'explicit' | 'inferred', located?: Located) => {
+    current = qi;
+    started.add(qi);
+    if (answers[qi]!.labelMatch !== 'explicit') answers[qi]!.labelMatch = labelMatch;
+    if (located) answers[qi]!.located = located;
+  };
+  const methodOf = (a: QuestionAnchor): Located['method'] => (a.kind === 'copy' ? 'question_copy' : 'question_heading');
+
+  for (const [i, line] of lines.entries()) {
+    const m = labels[i];
     let text = line.text;
-    if (m) {
-      const qi = indexOf(m.key);
-      const acceptWeak = m.strength === 'weak' && !paperUsesStrongMarkers && qi > current && !started.has(qi);
-      // A bare number on its own line is accepted only as the NEXT question in sequence: stray digits
+    const over = overruled[i];
+    if (over && !started.has(over.question)) {
+      begin(over.question, 'inferred', { method: methodOf(over), numberRead: m!.key });
+      text = m!.rest;
+    } else if (m && indexOf(m.key) >= 0 && !doubtful[i] && (m.strength === 'strong' || (!paperUsesStrongMarkers && !started.has(indexOf(m.key)) && (m.strength === 'weak' ? indexOf(m.key) > current : indexOf(m.key) === current + 1)))) {
+      // weak "2)": a later question not yet started; number-only "2": exactly the next question. Stray digits
       // (bullets, page numbers, misread marks) must not jump the answer to an unrelated question.
-      const acceptNumberOnly = m.strength === 'number_only' && !paperUsesStrongMarkers && qi === current + 1 && !started.has(qi);
-      if (qi >= 0 && (m.strength === 'strong' || acceptWeak || acceptNumberOnly)) {
-        current = qi;
-        started.add(qi);
-        if (answers[qi]!.labelMatch !== 'explicit') answers[qi]!.labelMatch = m.strength === 'strong' ? 'explicit' : 'inferred';
-        text = m.rest;
+      begin(indexOf(m.key), m.strength === 'strong' ? 'explicit' : 'inferred');
+      text = m.rest;
+    } else {
+      // Judged against the questions still to be found and the current one: an earlier, similar question
+      // that is already answered does not make this line ambiguous.
+      const a = clearBest(candidates[i]!, (q) => !started.has(q) || q === current);
+      const next = expected();
+      const trusted =
+        a && !started.has(a.question) && !marked.has(a.question) && (a.strong ? a.weight >= bestStrong.get(a.question)! : next.includes(a.question) && !bestStrong.has(a.question));
+      const q = next[0];
+      if (trusted) {
+        begin(a.question, 'inferred', { method: methodOf(a), numberRead: null });
+        // "1) Explain the role…": the number the student wrote agrees with the copied text.
+        if (m && indexOf(m.key) === a.question) text = m.rest;
+      } else if (q !== undefined && !bestStrong.has(q) && numberHints(line.text).includes(Number(keys[q])) && wordsOf(q, i) >= 1) {
+        // A partly read number ("89." for Q9) where the next question is expected, with some of its wording.
+        begin(q, 'inferred', { method: 'question_number', numberRead: null });
       }
     }
     if (current < 0) {
@@ -216,11 +539,53 @@ function unionBoxes(boxes: [number, number, number, number][]): [number, number,
   ];
 }
 
+/**
+ * Stage 1 for answers in a script the handwriting model cannot read (Hindi, Marathi, Gujarati): nothing
+ * is read and nothing is guessed. Every answer is marked not read, so the teacher marks it from the scan
+ * (or types it in for an AI suggestion).
+ */
+export function scriptNotSupportedExtraction(questions: Pick<IQuestion, '_id'>[], pageCount: number): Extraction {
+  return {
+    provider: 'gradewise-htr',
+    model: 'none (answer script not supported)',
+    isMock: false,
+    answers: questions.map((q) => ({
+      questionId: String(q._id),
+      found: false,
+      text: '',
+      pages: [],
+      regions: [],
+      legibility: 'blank',
+      labelMatch: 'missing',
+      located: null,
+      notRead: 'script_not_supported',
+      illegibleSpans: 0,
+      notes: '',
+      readAgreement: null,
+      secondReadText: null,
+      lines: [],
+      recognition: null,
+    })),
+    pageQuality: Array.from({ length: pageCount }, (_, i) => ({ page: i + 1, quality: 'fair' as const, issues: ['not read: answer script not supported by the handwriting model'] })),
+    unassignedText: '',
+    detectedStudentName: null,
+    detectedStudentId: null,
+    completedAt: new Date().toISOString(),
+    stats: { pages: pageCount, lines: 0, furnitureLines: 0, unassignedLines: 0, illegibleLines: 0, lowConfidenceLines: 0, answersFound: 0, recognitionSeconds: 0 },
+  };
+}
+
 /** Recognise every file with htr-service and build the stage-1 Extraction. */
-export async function extractWithHtr(questions: IQuestion[], files: ExtractionFile[], pages: PageRef[]): Promise<Extraction> {
+export async function extractWithHtr(questions: IQuestion[], files: ExtractionFile[], pages: PageRef[], onProgress?: (p: HtrProgress) => void): Promise<Extraction> {
   const results = [];
   const t0 = Date.now();
-  for (const file of files) results.push(await callHtrService(file));
+  let before = 0;
+  for (const [i, file] of files.entries()) {
+    const n = pages.filter((p) => p.fileIndex === i).length;
+    const report = onProgress && ((p: { pagesRead: number; waiting: boolean }) => onProgress({ pagesRead: before + Math.min(p.pagesRead, n), pages: pages.length, waiting: p.waiting }));
+    results.push(await callHtrService(file, n, report));
+    before += n;
+  }
   const recognitionSeconds = Math.round((Date.now() - t0) / 100) / 10;
   let totalLines = 0;
   let furnitureLines = 0;
@@ -277,6 +642,7 @@ export async function extractWithHtr(questions: IQuestion[], files: ExtractionFi
         regions: [],
         legibility: 'blank',
         labelMatch: 'missing',
+        located: null,
         illegibleSpans: 0,
         notes: a.lines.length ? 'Only the question number was found.' : '',
         readAgreement: null,
@@ -302,6 +668,7 @@ export async function extractWithHtr(questions: IQuestion[], files: ExtractionFi
             ? 'partly_legible'
             : 'clear',
       labelMatch: a.labelMatch === 'missing' ? 'inferred' : a.labelMatch,
+      located: a.located ?? null,
       illegibleSpans: illegible,
       notes: a.lines.some((l) => l.flags.includes('no_detector_support')) ? 'Some lines were found from ink only (the text detector missed them).' : '',
       readAgreement: null,

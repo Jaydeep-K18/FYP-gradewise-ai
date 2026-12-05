@@ -52,7 +52,13 @@ class SegmentedPage:
 
 @lru_cache(maxsize=1)
 def _detector():
+    import os
     from rapidocr_onnxruntime import RapidOCR
+    # HTR_DETECTOR_GPU=1 runs the text detector on a CUDA GPU (needs onnxruntime-gpu instead of
+    # onnxruntime). Measured on a Colab T4: line finding 4.46 -> 1.65 s/page with identical line boxes
+    # on 60 GNHK pages (htr/scripts/bench_gpu.py). Without a usable GPU, onnxruntime falls back to the CPU.
+    if os.environ.get("HTR_DETECTOR_GPU", "0") == "1":
+        return RapidOCR(det_box_thresh=0.4, max_side_len=2600, det_use_cuda=True)
     return RapidOCR(det_box_thresh=0.4, max_side_len=2600)
 
 

@@ -80,6 +80,7 @@ export function toAssessmentDTO(a: WithId<IAssessment>, stats: AssessmentStats):
     title: a.title,
     subject: a.subject,
     description: a.description,
+    answerLanguage: a.answerLanguage ?? 'en',
     totalMarks: sumMarks(a.questions.map((q) => q.maxMarks)),
     questions: a.questions.map((q) => ({
       id: String(q._id),

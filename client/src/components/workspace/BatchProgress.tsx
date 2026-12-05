@@ -10,6 +10,9 @@ const ORDER = ['uploaded', 'queued', 'extracting', 'grading', 'needs_review', 'f
 export function BatchProgress({ progress }: { progress: ProgressResponse }) {
   if (progress.total === 0) return null;
   const done = progress.processed + progress.failed;
+  const reading = progress.reading ?? [];
+  // Papers being read count by the share of their pages read, so the bar moves during long papers.
+  const partial = reading.reduce((n, r) => n + (r.pages > 0 ? Math.min(r.pagesRead / r.pages, 0.99) : 0), 0);
   const workerStalled = !progress.worker.online && progress.active;
 
   return (
@@ -21,7 +24,19 @@ export function BatchProgress({ progress }: { progress: ProgressResponse }) {
           {progress.failed > 0 && <span className="text-danger"> · {progress.failed} failed</span>}
         </p>
       </div>
-      <ProgressBar className="mt-3" value={done} max={progress.total} label="Papers processed" tone={progress.failed > 0 ? 'warn' : 'accent'} />
+      <ProgressBar className="mt-3" value={done + partial} max={progress.total} label="Papers processed" tone={progress.failed > 0 ? 'warn' : 'accent'} />
+      {reading.length > 0 && (
+        <ul className="mt-3 space-y-1 text-sm text-fg-muted" aria-label="Papers being read">
+          {reading.map((r) => (
+            <li key={r.submissionId} className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="truncate text-fg">{r.studentName || 'Unnamed paper'}</span>
+              <span className="tabular-nums">
+                {r.waiting ? 'Waiting for the handwriting reader (one paper at a time)' : `Reading handwriting: page ${Math.min(r.pagesRead + 1, r.pages)} of ${r.pages}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {ORDER.map((s) => {
           const n = progress.byStatus[s] ?? 0;

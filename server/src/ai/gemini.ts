@@ -155,7 +155,7 @@ export class GeminiProvider implements AiProvider {
             throw new AiError('invalid_output', `AI output failed validation at ${first?.path.join('.') || '(root)'}: ${first?.message ?? 'invalid'}`);
           }
           logger.debug({ task: request.task, model, ms: Date.now() - started, tokens: response.usageMetadata?.totalTokenCount }, 'ai call ok');
-          return { data: parsed.data, provider: this.name, model };
+          return { data: parsed.data, provider: this.name, model, ...(response.modelVersion ? { modelVersion: response.modelVersion } : {}) };
         } catch (err) {
           lastError = classify(err);
           logger.warn({ task: request.task, model, attempt, kind: lastError.kind, ms: Date.now() - started }, lastError.message);

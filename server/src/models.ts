@@ -54,6 +54,8 @@ export interface IAssessment {
   title: string;
   subject: string;
   description: string;
+  /** Language of the students' answers (see AnswerLanguageSchema); 'en' for older assessments. */
+  answerLanguage: 'en' | 'mixed' | 'hi' | 'mr' | 'gu';
   questions: IQuestion[];
   createdAt: Date;
   updatedAt: Date;
@@ -76,6 +78,7 @@ const assessmentSchema = new Schema<IAssessment>(
     title: { type: String, required: true },
     subject: { type: String, default: '' },
     description: { type: String, default: '' },
+    answerLanguage: { type: String, enum: ['en', 'mixed', 'hi', 'mr', 'gu'], default: 'en' },
     questions: { type: [questionSchema], default: [] },
   },
   { timestamps: true },
@@ -110,6 +113,8 @@ export interface ISubmission {
   extraction: Extraction | null;
   processedAt: Date | null;
   processingMs: number | null;
+  /** While the handwriting recogniser reads this paper: pages read so far (cleared when reading ends). */
+  progress: { pagesRead: number; pages: number; waiting: boolean; updatedAt: Date } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -149,6 +154,7 @@ const submissionSchema = new Schema<ISubmission>(
     extraction: { type: Schema.Types.Mixed, default: null },
     processedAt: { type: Date, default: null },
     processingMs: { type: Number, default: null },
+    progress: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true, minimize: false },
 );

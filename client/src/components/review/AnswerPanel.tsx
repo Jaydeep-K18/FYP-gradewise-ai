@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { BadgeTone } from '@/components/ui/Badge';
 import { formatMarks, formatShare } from '@/lib/format';
 import { segmentTranscript } from '@/lib/transcript';
+import { AnswerTextEditor } from './AnswerTextEditor';
 
 /** Below this agreement the two independent readings are shown side by side. Provisional. */
 const LOW_AGREEMENT = 0.85;
@@ -21,6 +22,13 @@ const LABEL_MATCH: Record<LabelMatch, { label: string; tone: BadgeTone }> = {
   explicit: { label: 'Question number written', tone: 'ok' },
   inferred: { label: 'Question number inferred', tone: 'warn' },
   missing: { label: 'Question number missing', tone: 'danger' },
+};
+
+/** How an answer was found when its question number was not read (HTR path). */
+const LOCATED: Record<NonNullable<ExtractedAnswer['located']>['method'], string> = {
+  question_copy: 'Found by copied question text',
+  question_heading: 'Found by question heading',
+  question_number: 'Question number partly read',
 };
 
 export function Transcript({ text, highlight }: { text: string; highlight: string | null }) {
@@ -83,11 +91,17 @@ export function AnswerSection({
   isMock,
   reasons,
   highlight,
+  unassignedText = '',
+  evaluation,
 }: {
   answer: ExtractedAnswer | undefined;
+  /** When given, the teacher can type or correct the answer text (before deciding). */
+  evaluation?: Evaluation;
   isMock: boolean;
   reasons: ReviewReason[];
   highlight: string | null;
+  /** Writing on the paper that was read but not matched to any question. */
+  unassignedText?: string;
 }) {
   if (!answer) {
     return (
@@ -96,6 +110,7 @@ export function AnswerSection({
         <p className="rounded-lg border border-dashed border-line-strong p-4 text-sm text-fg-muted">
           No transcription is available for this question. Check the scan on the left and enter marks yourself.
         </p>
+        {evaluation && <AnswerTextEditor evaluation={evaluation} answer={answer} />}
       </section>
     );
   }
@@ -103,7 +118,11 @@ export function AnswerSection({
     answer.secondReadText !== null &&
     ((answer.readAgreement !== null && answer.readAgreement < LOW_AGREEMENT) || reasons.some((r) => r.code === 'EXTRACTION_READS_DISAGREE'));
   const leg = LEGIBILITY[answer.legibility];
-  const label = LABEL_MATCH[answer.labelMatch];
+  const label = answer.located?.numberRead
+    ? { label: `Number read as ${answer.located.numberRead}`, tone: 'danger' as BadgeTone }
+    : answer.located
+      ? { label: LOCATED[answer.located.method], tone: 'warn' as BadgeTone }
+      : LABEL_MATCH[answer.labelMatch];
 
   return (
     <section aria-label="Student answer">
@@ -111,22 +130,54 @@ export function AnswerSection({
         <h3 className="mr-1 text-sm font-semibold text-fg">
           Student's answer{' '}
           <span className="font-normal text-fg-muted">
-            {answer.recognition?.engine === 'htr' ? '(read by the GradeWise handwriting model)' : '(AI transcription)'}
+            {answer.corrected
+              ? `(typed by ${answer.corrected.byName || 'the teacher'})`
+              : answer.recognition?.engine === 'htr'
+                ? '(read by the GradeWise handwriting model)'
+                : '(AI transcription)'}
           </span>
         </h3>
-        <Badge tone={leg.tone}>{leg.label}</Badge>
-        <Badge tone={label.tone}>{label.label}</Badge>
+        {answer.found ? <Badge tone={leg.tone}>{leg.label}</Badge> : <Badge tone="danger">Not located</Badge>}
+        {answer.corrected ? <Badge tone="ok">Text typed by teacher</Badge> : answer.found && <Badge tone={label.tone}>{label.label}</Badge>}
         {answer.illegibleSpans > 0 && <Badge tone="danger">{answer.illegibleSpans} unreadable {answer.illegibleSpans === 1 ? 'span' : 'spans'}</Badge>}
         {isMock && <MockBadge />}
       </div>
 
       {!answer.found ? (
-        <p className="rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn">No answer to this question was found on the paper. Check the scan for a missing or misplaced answer.</p>
+        <div className="space-y-2">
+          <p className="rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn">
+            No answer to this question was located on the paper. This does not mean it was left blank: the reader may have missed the question
+            number. Check the scan, and the unmatched writing below, before deciding.
+          </p>
+          {unassignedText.trim() && (
+            <details className="rounded-lg border border-line text-sm">
+              <summary className="cursor-pointer px-3 py-2 font-medium text-fg-muted hover:text-fg">
+                Writing on this paper not matched to any question ({unassignedText.trim().split('\n').length} lines)
+              </summary>
+              <div className="max-h-72 overflow-y-auto border-t border-line bg-sunken/60 p-3">
+                <Transcript text={unassignedText.trim()} highlight={null} />
+              </div>
+            </details>
+          )}
+        </div>
       ) : (
         <div className="rounded-lg border border-line bg-sunken/60 p-3">
           {answer.text.trim() ? <Transcript text={answer.text} highlight={highlight} /> : <p className="text-sm text-fg-subtle italic">The transcription is empty.</p>}
         </div>
       )}
+      {answer.corrected && (
+        <details className="mt-2 rounded-lg border border-line text-sm">
+          <summary className="cursor-pointer px-3 py-2 font-medium text-fg-muted hover:text-fg">What the handwriting reader had read</summary>
+          <div className="border-t border-line bg-sunken/60 p-3">
+            {answer.corrected.machineText.trim() ? (
+              <Transcript text={answer.corrected.machineText} highlight={null} />
+            ) : (
+              <p className="text-sm text-fg-subtle italic">Nothing: the answer had not been read.</p>
+            )}
+          </div>
+        </details>
+      )}
+      {evaluation && <AnswerTextEditor evaluation={evaluation} answer={answer} />}
 
       {readsDiffer && answer.secondReadText !== null && (
         <div role="note" className="mt-3 rounded-lg border border-warn-line bg-warn-soft p-3">
@@ -176,7 +227,7 @@ function RecognizedLines({ answer }: { answer: ExtractedAnswer }) {
             {l.confidence !== null && (
               <span
                 className={clsx('shrink-0 text-xs tabular-nums', l.lowConfidence ? 'font-semibold text-warn' : 'text-fg-subtle')}
-                title={rec?.calibrated ? 'Calibrated probability that the line was read correctly' : 'Recogniser confidence (not calibrated)'}
+                title={rec?.calibrated ? 'Estimated chance that the line was read correctly (calibrated on one handwriting dataset)' : 'Recogniser confidence (not calibrated)'}
               >
                 {l.confidence.toFixed(2)}
               </span>
@@ -185,7 +236,10 @@ function RecognizedLines({ answer }: { answer: ExtractedAnswer }) {
         ))}
       </ol>
       <p className="border-t border-line px-3 py-1.5 text-xs text-fg-subtle">
-        Model {rec?.model}. {rec?.calibrated ? 'Confidence is calibrated on held-out verified lines.' : 'Confidence is not calibrated yet; treat it as a ranking, not a probability.'}
+        Model {rec?.model}.{' '}
+        {rec?.calibrated
+          ? 'Confidence was calibrated on held-out lines of one handwriting dataset; on a different dataset it was over-confident, so treat it as a guide and check uncertain lines on the scan.'
+          : 'Confidence is not calibrated yet; treat it as a ranking, not a probability.'}
       </p>
     </details>
   );

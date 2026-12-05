@@ -1,7 +1,8 @@
 import { CopyPlus, ExternalLink, Lock, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom';
-import type { Assessment, AssessmentImport } from '@gradewise/shared';
+import { ANSWER_LANGUAGE_LABELS, AnswerLanguageSchema, htrReadsLanguage } from '@gradewise/shared';
+import type { AnswerLanguage, Assessment, AssessmentImport } from '@gradewise/shared';
 import { ErrorPanel, PageContainer, PageHeader } from '@/components/layout/common';
 import { type ImportedPapers, ImportPapers } from '@/components/rubric/ImportPapers';
 import { QuestionEditor } from '@/components/rubric/QuestionEditor';
@@ -9,7 +10,7 @@ import { Button, buttonClasses } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardBody } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/Dialog';
-import { Input, Textarea } from '@/components/ui/Field';
+import { Input, Select, Textarea } from '@/components/ui/Field';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { validationIssues } from '@/lib/api';
 import { formatMarks, pluralize } from '@/lib/format';
@@ -301,6 +302,22 @@ function RubricForm({ assessment, imported, onRestart }: { assessment?: Assessme
               onChange={(e) => change({ ...draft, title: e.target.value })}
             />
             <Input label="Subject (optional)" value={draft.subject} error={errors.subject} onChange={(e) => change({ ...draft, subject: e.target.value })} />
+            <Select
+              label="Language of students' answers"
+              hint={
+                htrReadsLanguage(draft.answerLanguage)
+                  ? 'Handwriting is read by the GradeWise model (English).'
+                  : 'The GradeWise handwriting model reads English only. Every answer will go to you to read from the scan; you can type an answer in to get an AI suggestion.'
+              }
+              value={draft.answerLanguage}
+              onChange={(e) => change({ ...draft, answerLanguage: e.target.value as AnswerLanguage })}
+            >
+              {AnswerLanguageSchema.options.map((l) => (
+                <option key={l} value={l}>
+                  {ANSWER_LANGUAGE_LABELS[l]}
+                </option>
+              ))}
+            </Select>
             <Textarea
               label="Description (optional)"
               rows={2}

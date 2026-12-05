@@ -1,4 +1,6 @@
+import { sharesPhrase } from './text';
 import type {
+  AnswerLanguage,
   CriterionResult,
   ExtractedAnswer,
   PageQuality,
@@ -51,6 +53,8 @@ export interface RoutingInput {
   criterionDisagreement: boolean;
   marksAdjusted: boolean;
   selfReportedConfidence: 'high' | 'medium' | 'low' | null;
+  /** The assessment's answer language ('en' when absent). */
+  answerLanguage?: AnswerLanguage;
 }
 
 export interface RoutingResult {
@@ -64,10 +68,12 @@ const STAGE: Record<ReviewReasonCode, ReviewReason['stage']> = {
   EXTRACTION_PARTLY_LEGIBLE: 'extraction',
   EXTRACTION_READS_DISAGREE: 'extraction',
   LOW_RECOGNITION_CONFIDENCE: 'extraction',
+  EVIDENCE_ON_UNCERTAIN_READING: 'extraction',
   ANSWER_NOT_FOUND: 'extraction',
   QUESTION_MATCH_INFERRED: 'extraction',
   PAGE_QUALITY_POOR: 'extraction',
   WRITING_NOT_READ: 'extraction',
+  SCRIPT_NOT_SUPPORTED: 'extraction',
   EVIDENCE_NOT_IN_ANSWER: 'grading',
   EVIDENCE_MISSING: 'grading',
   GRADING_RUNS_DISAGREE: 'grading',
@@ -87,9 +93,23 @@ export function routeReview(input: RoutingInput): RoutingResult {
   const T = ROUTING_THRESHOLDS;
 
   /* ---- extraction-stage signals ---- */
-  if (!answer.found) {
-    add('ANSWER_NOT_FOUND', 'recommended', 'No answer to this question was found on the paper. Check the scan to confirm it was not attempted.');
+  const LANGUAGE: Record<string, string> = { hi: 'Hindi', mr: 'Marathi', gu: 'Gujarati' };
+  if (!answer.found && answer.notRead === 'script_not_supported') {
+    add(
+      'SCRIPT_NOT_SUPPORTED',
+      'required',
+      `This answer is written in ${LANGUAGE[input.answerLanguage ?? ''] ?? 'a script'} that the GradeWise handwriting model cannot read yet (it reads English). Read it on the scan and mark it, or type the answer in to get an AI suggestion.`,
+    );
+  } else if (!answer.found) {
+    add('ANSWER_NOT_FOUND', 'required', 'No answer to this question was located on the paper. It may have been missed by the reader rather than left blank: check the scan before deciding.');
   } else {
+    if (input.answerLanguage === 'mixed' && answer.recognition?.engine === 'htr') {
+      add(
+        'SCRIPT_NOT_SUPPORTED',
+        'recommended',
+        'Answers in this assessment may include Hindi, Marathi or Gujarati words. The handwriting model reads English only, so such words may be missing or misread in the transcript: check the scan.',
+      );
+    }
     const rec = answer.recognition?.engine === 'htr' ? answer.recognition : null;
     if (rec) {
       // Our own recogniser: per-line confidence replaces "[illegible]" markers and the second read.
@@ -126,9 +146,27 @@ export function routeReview(input: RoutingInput): RoutingResult {
       );
     }
     if (answer.labelMatch === 'inferred') {
-      add('QUESTION_MATCH_INFERRED', 'recommended', 'The student did not write a question number here; the answer was matched to this question by position or content.');
+      const loc = answer.located;
+      const check = 'Check on the scan that this answer starts and ends in the right place.';
+      if (loc?.numberRead) {
+        add(
+          'QUESTION_MATCH_INFERRED',
+          'required',
+          `The question number here was read as "${loc.numberRead}", but the question the student wrote out matches this question, so the answer was placed here. Check which question it answers.`,
+        );
+      } else if (loc?.method === 'question_copy') {
+        add('QUESTION_MATCH_INFERRED', 'recommended', `The question number was not read; this answer was found by the question text the student copied out. ${check}`);
+      } else if (loc?.method === 'question_heading') {
+        add('QUESTION_MATCH_INFERRED', 'recommended', `The question number was not read; this answer was found by a heading worded like this question. ${check}`);
+      } else if (loc?.method === 'question_number') {
+        add('QUESTION_MATCH_INFERRED', 'recommended', `The question number was only partly read; this answer was placed here because it comes next in order and mentions this question. ${check}`);
+      } else {
+        add('QUESTION_MATCH_INFERRED', 'recommended', 'The student did not write a question number here; the answer was matched to this question by position or content.');
+      }
     }
-    const poorPages = input.pageQuality.filter((p) => p.quality === 'poor' && answer.pages.includes(p.page));
+    // Typed by the teacher: scan quality and unread writing no longer affect the text being graded.
+    const typedByTeacher = answer.recognition?.engine === 'teacher';
+    const poorPages = typedByTeacher ? [] : input.pageQuality.filter((p) => p.quality === 'poor' && answer.pages.includes(p.page));
     if (poorPages.length > 0) {
       const issues = [...new Set(poorPages.flatMap((p) => p.issues))].slice(0, 3).join(', ');
       add('PAGE_QUALITY_POOR', 'recommended', `Poor scan quality on page ${poorPages.map((p) => p.page).join(', ')}${issues ? ` (${issues})` : ''}.`);
@@ -136,7 +174,7 @@ export function routeReview(input: RoutingInput): RoutingResult {
     // The segmenter saw writing on these pages that did not end up in any recognised line: part of
     // this answer may be missing from the transcript. Which answer it belongs to is unknown, so every
     // answer on the page is flagged.
-    const unread = input.pageQuality.filter((p) => p.unreadWriting != null && answer.pages.includes(p.page));
+    const unread = typedByTeacher ? [] : input.pageQuality.filter((p) => p.unreadWriting != null && answer.pages.includes(p.page));
     if (unread.length > 0) {
       add(
         'WRITING_NOT_READ',
@@ -149,10 +187,28 @@ export function routeReview(input: RoutingInput): RoutingResult {
   /* ---- grading-stage signals ---- */
   let evidenceTotal = 0;
   let evidenceVerified = 0;
+  // Answers that were not located or could not be read are never sent to the AI; their own
+  // extraction reason already requires review, so they are not reported as invalid AI output.
+  const aiWasCalled = answer.found && answer.legibility !== 'illegible';
   if (input.aiStatus === 'failed') {
-    add('AI_OUTPUT_INVALID', 'required', input.aiError ?? 'The AI could not produce a valid evaluation for this answer. Grade it manually.');
+    if (aiWasCalled) add('AI_OUTPUT_INVALID', 'required', input.aiError ?? 'The AI could not produce a valid evaluation for this answer. Grade it manually.');
   } else {
+    // Lines the recogniser was unsure about but still transcribed (the least sure became [illegible]).
+    // Agreement between grading runs cannot catch a misreading, so marks resting on such a line need a
+    // look at the scan even when everything else agrees.
+    const doubtfulLines = answer.recognition?.engine === 'htr' ? (answer.lines ?? []).filter((l) => l.lowConfidence && l.text.trim()) : [];
     for (const c of criteria) {
+      if (c.awardedMarks > 0 && doubtfulLines.length) {
+        const line = doubtfulLines.find((l) => c.evidence.some((e) => sharesPhrase(e.quote, l.text)));
+        if (line) {
+          add(
+            'EVIDENCE_ON_UNCERTAIN_READING',
+            'required',
+            `Marks for this criterion rest on a line the handwriting recogniser was unsure about (page ${line.page}: "${line.text.slice(0, 80)}"). Check that line on the scan before approving.`,
+            c.criterionId,
+          );
+        }
+      }
       evidenceTotal += c.evidence.length;
       const verified = c.evidence.filter((e) => e.verified).length;
       evidenceVerified += verified;

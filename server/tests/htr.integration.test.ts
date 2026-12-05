@@ -60,6 +60,7 @@ const rubric = (): AssessmentInput => ({
   title: 'HTR path',
   subject: 'Biology',
   description: '',
+  answerLanguage: 'en',
   questions: [
     {
       label: 'Q1',

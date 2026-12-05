@@ -14,23 +14,37 @@ Environment:
   HTR_MAX_MB         upload limit (default 25)
   HTR_QUANTIZE       1 = dynamic int8 quantisation (only if measured not to hurt CER)
   HTR_FAST_MODEL     first-pass model for the cascade (default models/small; "none" disables)
-  HTR_CASCADE_THRESHOLD  re-read lines below this fast-model confidence with HTR_MODEL (default 0.8)
+  HTR_CASCADE_THRESHOLD  re-read lines below this fast-model confidence with HTR_MODEL (default 0.8;
+                     0.6 was measured only 5% faster on a real CPU paper and changed 7 of 77 lines, so 0.8 stays)
+  HTR_DETECTOR_GPU   1 = text detector on a CUDA GPU (needs onnxruntime-gpu); identical line boxes on 60 pages
   HTR_ENHANCE        line-crop cleaning before reading (enhance.py): none (default) | flat | faint |
                      rules | both. Experimental: "flat" made full pages worse (E7). Each model needs a
                      calibration-<mode>.json fitted on crops cleaned the same way.
+
+Speed settings (docs/PERFORMANCE_OPTIMIZATION.md §7). The defaults are the measured-best laptop CPU setup;
+none of them changes a reading except HTR_HALF.
+  HTR_BATCH_SIZE       lines per recogniser batch (default 8; 16 on a GPU). Output identical at any size in fp32.
+  HTR_HALF             1 = fp16 on a CUDA GPU (about 2.8x faster on a T4; GNHK test CER 11.94% -> 11.89%,
+                       98.5% of lines identical). Ignored without a GPU.
+  HTR_SEGMENT_WORKERS  line finding in N worker processes, ahead of reading (default 1 = in line, as before).
+                       Worth it when reading runs on a GPU and the CPU would otherwise wait.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
+import re
 import threading
 import time
 from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+import torch
+from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from .enhance import MODES, calibration_file, clean_line
 from .pages import load_pages
@@ -55,9 +69,17 @@ CASCADE_T = float(os.environ.get("HTR_CASCADE_THRESHOLD", "0.8"))
 ENHANCE = os.environ.get("HTR_ENHANCE") or "none"
 if ENHANCE not in MODES:
     raise SystemExit(f"HTR_ENHANCE must be one of {MODES}")
+BATCH = int(os.environ.get("HTR_BATCH_SIZE", "8"))
+HALF = os.environ.get("HTR_HALF", "0") == "1"
+SEGMENT_WORKERS = int(os.environ.get("HTR_SEGMENT_WORKERS", "1"))
+if BATCH < 1 or SEGMENT_WORKERS < 1:
+    raise SystemExit("HTR_BATCH_SIZE and HTR_SEGMENT_WORKERS must be at least 1")
 
 app = FastAPI(title="GradeWise htr-service", version="0.1.0")
 _lock = threading.Lock()
+# Pages read so far per open transcribe request (X-Request-Id), so the caller can show progress.
+_progress: dict[str, dict] = {}
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 _state: dict = {}
 
 
@@ -87,10 +109,34 @@ class Calibrator:
 
 def _get():
     if "main" not in _state:
-        _state["main"] = (Recognizer(MODEL, quantize=QUANTIZE), Calibrator(MODEL, ENHANCE))
+        half = HALF and torch.cuda.is_available() and not QUANTIZE
+        if HALF and not half:
+            print("htr-service: HTR_HALF ignored (needs a CUDA GPU and no HTR_QUANTIZE)", flush=True)
+        _state["main"] = (Recognizer(MODEL, quantize=QUANTIZE, half=half), Calibrator(MODEL, ENHANCE))
         same = FAST and Path(FAST).resolve() == Path(MODEL).resolve()
-        _state["fast"] = (Recognizer(FAST, quantize=QUANTIZE), Calibrator(FAST, ENHANCE)) if FAST and not same else None
+        _state["fast"] = (Recognizer(FAST, quantize=QUANTIZE, half=half), Calibrator(FAST, ENHANCE)) if FAST and not same else None
     return _state["main"], _state["fast"]
+
+
+def _segment_worker_init(threads: int) -> None:
+    """Each line-finding process gets its share of the cores (OpenCV and the ONNX text detector)."""
+    from functools import lru_cache
+    from rapidocr_onnxruntime import RapidOCR
+    from . import segment
+    cv2.setNumThreads(threads)
+    segment._detector = lru_cache(maxsize=1)(
+        lambda: RapidOCR(det_box_thresh=0.4, max_side_len=2600, intra_op_num_threads=threads))
+
+
+def _segment_pool():
+    """Process pool for HTR_SEGMENT_WORKERS > 1 (created on first use), else None."""
+    if SEGMENT_WORKERS <= 1:
+        return None
+    if "seg_pool" not in _state:
+        from concurrent.futures import ProcessPoolExecutor
+        threads = max(1, (os.cpu_count() or 2) // SEGMENT_WORKERS)
+        _state["seg_pool"] = ProcessPoolExecutor(SEGMENT_WORKERS, initializer=_segment_worker_init, initargs=(threads,))
+    return _state["seg_pool"]
 
 
 def model_version() -> str:
@@ -105,12 +151,12 @@ def recognise_lines(images: list) -> list[tuple[dict, float, "Calibrator", str]]
     images = [clean_line(im, ENHANCE) for im in images]
     conf = lambda cal, r: cal(r["mean_logprob"], r["min_prob"], len(r["text"]))
     if not fast:
-        return [(r, conf(cm, r), cm, rm.version) for r in rm.recognize(images, batch_size=8)]
+        return [(r, conf(cm, r), cm, rm.version) for r in rm.recognize(images, batch_size=BATCH)]
     rf, cf = fast
-    out = [(r, conf(cf, r), cf, rf.version) for r in rf.recognize(images, batch_size=8)]
+    out = [(r, conf(cf, r), cf, rf.version) for r in rf.recognize(images, batch_size=BATCH)]
     need = [i for i, o in enumerate(out) if o[1] < CASCADE_T]
     if need:
-        for i, r in zip(need, rm.recognize([images[i] for i in need], batch_size=8)):
+        for i, r in zip(need, rm.recognize([images[i] for i in need], batch_size=BATCH)):
             c = conf(cm, r)
             if c > out[i][1]:
                 out[i] = (r, c, cm, rm.version)
@@ -129,29 +175,43 @@ def _to_original(box, skew: float, w: int, h: int) -> list[int]:
     return [clamp(y0 / h * 1000), clamp(x0 / w * 1000), clamp(y1 / h * 1000), clamp(x1 / w * 1000)]
 
 
-@app.get("/health")
-def health():
-    (_, cm), fast = _get()
-    return {"status": "ok", "model": model_version(), "calibrated": cm.calibrated and (fast is None or fast[1].calibrated)}
-
-
-@app.post("/v1/transcribe")
-def transcribe(file: UploadFile = File(...), x_htr_token: str | None = Header(default=None)):
+@app.get("/v1/progress/{rid}")
+def progress(rid: str, x_htr_token: str | None = Header(default=None)):
+    """Pages read so far for an open transcribe request (404 once it has finished or if unknown)."""
     if TOKEN and x_htr_token != TOKEN:
         raise HTTPException(401, "bad token")
-    data = file.file.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise HTTPException(413, "file too large")
-    try:
-        pages = load_pages(data, file.filename or "upload")
-    except Exception as e:  # noqa: BLE001 - report unreadable uploads as a client error
-        raise HTTPException(422, f"cannot read document: {e}") from e
-    (_, cm), fast = _get()
+    p = _progress.get(rid)
+    if p is None:
+        raise HTTPException(404, "unknown request")
+    return p
+
+
+@app.get("/health")
+def health():
+    (rm, cm), fast = _get()
+    return {"status": "ok", "model": model_version(), "calibrated": cm.calibrated and (fast is None or fast[1].calibrated),
+            "device": str(rm.device), "batchSize": BATCH, "segmentWorkers": SEGMENT_WORKERS}
+
+
+def _read_pages(pages, cancelled: threading.Event, report=lambda pages_read, waiting: None) -> list[dict] | None:
+    """Read every page; None if the caller went away (checked before each page), so an
+    abandoned request never keeps the recogniser busy while other papers wait.
+    `report(pages_read, waiting)` is called while waiting for the lock and after every page."""
     out_pages = []
-    with _lock:
-        for pg in pages:
+    report(0, True)
+    while not _lock.acquire(timeout=1.0):          # papers are read one at a time
+        if cancelled.is_set():
+            return None
+    report(0, False)
+    pool = _segment_pool()
+    # With a pool, line finding for later pages runs in other processes while this one reads.
+    ahead = [pool.submit(segment_page, pg.rgb) for pg in pages] if pool else None
+    try:
+        for k, pg in enumerate(pages):
+            if cancelled.is_set():
+                return None
             t0 = time.perf_counter()
-            sp = segment_page(pg.rgb)
+            sp = ahead[k].result() if ahead else segment_page(pg.rgb)
             h, w = sp.rgb.shape[:2]
             results = recognise_lines([ln.image for ln in sp.lines]) if sp.lines else []
             lines = []
@@ -165,5 +225,53 @@ def transcribe(file: UploadFile = File(...), x_htr_token: str | None = Header(de
             out_pages.append({"page": pg.number, "width": w, "height": h, "skewDeg": round(sp.skew_deg, 2),
                               "figures": len(sp.figures), "inkCoverage": sp.ink_coverage, "seconds": round(time.perf_counter() - t0, 2),
                               "lines": lines})
+            print(f"transcribe: page {pg.number}/{len(pages)} read in {time.perf_counter() - t0:.0f} s, {len(lines)} lines", flush=True)
+            report(len(out_pages), False)
+    finally:
+        if ahead:
+            for f in ahead:
+                f.cancel()  # an abandoned request stops queued pages
+        _lock.release()
+    return out_pages
+
+
+@app.post("/v1/transcribe")
+async def transcribe(request: Request, file: UploadFile = File(...), x_htr_token: str | None = Header(default=None)):
+    if TOKEN and x_htr_token != TOKEN:
+        raise HTTPException(401, "bad token")
+    data = await file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "file too large")
+    try:
+        pages = await run_in_threadpool(load_pages, data, file.filename or "upload")
+    except Exception as e:  # noqa: BLE001 - report unreadable uploads as a client error
+        raise HTTPException(422, f"cannot read document: {e}") from e
+    (_, cm), fast = await run_in_threadpool(_get)
+    cancelled = threading.Event()
+
+    async def watch_client():
+        while not cancelled.is_set():
+            if await request.is_disconnected():
+                cancelled.set()
+                return
+            await asyncio.sleep(2)
+
+    rid = request.headers.get("x-request-id", "")
+    rid = rid if _REQUEST_ID.match(rid) else ""
+
+    def report(pages_read: int, waiting: bool) -> None:
+        if rid:
+            _progress[rid] = {"pagesRead": pages_read, "pages": len(pages), "waiting": waiting}
+
+    watcher = asyncio.create_task(watch_client())
+    try:
+        out_pages = await run_in_threadpool(_read_pages, pages, cancelled, report)
+    finally:
+        cancelled.set()
+        watcher.cancel()
+        _progress.pop(rid, None)
+    if out_pages is None:
+        print("transcribe: caller disconnected; stopped reading", flush=True)
+        raise HTTPException(499, "client closed the request")
     return {"model": model_version(), "calibrated": cm.calibrated and (fast is None or fast[1].calibrated),
             "lowThreshold": cm.low_threshold, "pages": out_pages}

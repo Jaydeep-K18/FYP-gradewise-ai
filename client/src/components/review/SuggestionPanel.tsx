@@ -45,7 +45,7 @@ export function SuggestionPanel({
         <div role="alert" className="m-3 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger">
           <p className="flex items-center gap-1.5 font-semibold">
             <CircleAlert className="size-4" aria-hidden />
-            The AI could not evaluate this answer
+            {ai.provider === 'system' ? 'No marks suggested' : 'The AI could not evaluate this answer'}
           </p>
           <p className="mt-1 text-fg-muted">{ai.error ?? 'No reason was given.'}</p>
           <p className="mt-1 text-fg-muted">There is no suggestion to approve. Look at the scan and use Edit marks to record your own marks.</p>
@@ -124,7 +124,14 @@ export function SuggestionPanel({
           <p className="tabular-nums">Repeated grading runs suggested: {ai.runMarks.map((m) => formatMarks(m)).join(', ')}.</p>
         )}
         <p>
-          {ai.provider} / {ai.model}
+          {ai.provider} / {ai.model} · prompt {ai.promptVersion}
+          {ai.runs && ai.runs.length > 0 && (
+            <span className="tabular-nums">
+              {' '}
+              · runs:{' '}
+              {ai.runs.map((r, i) => `${i + 1}) ${r.modelVersion ?? r.model} at temperature ${r.temperature}${r.ok ? '' : ' (no valid output)'}`).join('; ')}
+            </span>
+          )}
         </p>
       </div>
     </section>

@@ -98,3 +98,39 @@ def test_wise_selection_prefers_larger_alpha_within_tolerance():
     assert choose({"0.50": 0.1096, "0.75": 0.1054, "1.00": 0.1226}) == "0.75"
     assert choose({"0.50": 0.1050, "0.75": 0.1065}) == "0.75"   # 0.15 pts apart: tie -> larger alpha
     assert choose({"0.50": 0.1000, "0.75": 0.1030}) == "0.50"   # 0.3 pts apart: lower score wins
+
+
+def test_service_stops_reading_when_the_caller_has_gone(monkeypatch):
+    import threading
+    from gradewise_htr import service
+
+    read = []
+    monkeypatch.setattr(service, "segment_page", lambda rgb: read.append(rgb) or (_ for _ in ()).throw(AssertionError("read")))
+    gone = threading.Event()
+    gone.set()
+    assert service._read_pages([type("P", (), {"rgb": 1, "number": 1})()], gone) is None
+    assert read == []                      # no page was read for a caller that disconnected
+    assert service._lock.acquire(timeout=0.1)  # and the recogniser is free for the next paper
+    service._lock.release()
+
+
+def test_service_reports_pages_read_while_a_paper_is_open(monkeypatch):
+    import threading
+    from fastapi import HTTPException
+    from gradewise_htr import service
+
+    class Seg:
+        rgb = __import__("numpy").zeros((10, 10, 3), "uint8")
+        lines, figures, skew_deg, ink_coverage = [], [], 0.0, 1.0
+
+    monkeypatch.setattr(service, "segment_page", lambda rgb: Seg())
+    calls = []
+    pages = [type("P", (), {"rgb": 1, "number": n})() for n in (1, 2)]
+    out = service._read_pages(pages, threading.Event(), lambda read, waiting: calls.append((read, waiting)))
+    assert len(out) == 2
+    assert calls == [(0, True), (0, False), (1, False), (2, False)]  # waiting, started, then each page
+    try:
+        service.progress("not-a-request")
+        raise AssertionError("expected 404")
+    except HTTPException as e:
+        assert e.status_code == 404

@@ -71,7 +71,8 @@ export type RecognizedLine = z.infer<typeof RecognizedLineSchema>;
 
 /** Which engine read the handwriting. "htr" is the project's own trained recogniser. */
 export const RecognitionInfoSchema = z.object({
-  engine: z.enum(['htr', 'vision-llm', 'mock']),
+  /** 'teacher': the teacher typed or corrected this answer's text; there is no reading uncertainty. */
+  engine: z.enum(['htr', 'vision-llm', 'mock', 'teacher']),
   model: z.string(),
   meanConfidence: z.number().nullable(),
   minConfidence: z.number().nullable(),
@@ -92,6 +93,33 @@ export const ExtractedAnswerSchema = z.object({
   regions: z.array(AnswerRegionSchema),
   legibility: LegibilitySchema,
   labelMatch: LabelMatchSchema,
+  /**
+   * HTR only: how the start of an 'inferred' answer was located when its question number was not read
+   * cleanly — from the question text the student copied out, a heading worded like the question, or a
+   * partly read number in the expected place. `numberRead` is set when a number WAS read but the copied
+   * question text clearly belongs to this question instead (always routed for required review).
+   */
+  located: z
+    .object({
+      method: z.enum(['question_copy', 'question_heading', 'question_number']),
+      numberRead: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+  /**
+   * Why the answer was not read at all: 'script_not_supported' when the assessment's answers are in a
+   * script the handwriting model cannot read (Hindi, Marathi, Gujarati). Absent otherwise.
+   */
+  notRead: z.enum(['script_not_supported']).nullable().optional(),
+  /**
+   * Set when the teacher typed or corrected this answer's text. `machineText` is what the recogniser read
+   * (empty when nothing was read), kept so corrections can be measured and, with consent, used as
+   * training data. The teacher's text replaces `text`; the scan and line boxes are kept for traceability.
+   */
+  corrected: z
+    .object({ machineText: z.string(), by: z.string(), byName: z.string(), at: zIsoDate })
+    .nullable()
+    .optional(),
   illegibleSpans: z.number(),
   notes: z.string(),
   /**

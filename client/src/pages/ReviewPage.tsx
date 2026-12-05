@@ -185,7 +185,15 @@ function ReviewWorkspace({ detail, assessment }: { detail: SubmissionDetailRespo
                   History
                 </Button>
               </div>
-              <AnswerSection answer={answer} isMock={extraction?.isMock ?? false} reasons={selected.review.reasons} highlight={activeQuote} />
+              <AnswerSection
+                key={selected.id}
+                answer={answer}
+                evaluation={selected}
+                isMock={extraction?.isMock ?? false}
+                reasons={selected.review.reasons}
+                highlight={activeQuote}
+                unassignedText={extraction?.unassignedText ?? ''}
+              />
               <ReasonsSection reasons={selected.review.reasons} />
               <SuggestionPanel evaluation={selected} question={question} activeQuote={activeQuote} onQuote={setActiveQuote} />
             </>

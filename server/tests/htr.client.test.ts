@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../src/config';
-import { callHtrService, HtrServiceError } from '../src/pipeline/htr';
+import { callHtrService, HtrServiceError, htrTimeoutMs } from '../src/pipeline/htr';
 
 /**
  * The worker's HTTP client for htr-service. Reading a long paper on a CPU can take many minutes, so the
@@ -10,7 +10,7 @@ import { callHtrService, HtrServiceError } from '../src/pipeline/htr';
  */
 const PORT = 18101;
 let server: Server;
-let seen: { contentType: string; token: string | undefined; bytes: number }[] = [];
+let seen: { contentType: string; token: string | undefined; bytes: number; requestId: string | undefined }[] = [];
 const htr = config.htr as { serviceUrl: string; timeoutMs: number; token: string };
 const saved = { ...htr };
 
@@ -19,7 +19,12 @@ beforeAll(async () => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      seen.push({ contentType: req.headers['content-type'] ?? '', token: req.headers['x-htr-token'] as string | undefined, bytes: Buffer.concat(chunks).length });
+      seen.push({
+        contentType: req.headers['content-type'] ?? '',
+        token: req.headers['x-htr-token'] as string | undefined,
+        bytes: Buffer.concat(chunks).length,
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
       const delay = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('delay') ?? 0);
       setTimeout(() => {
         res.setHeader('Content-Type', 'application/json');
@@ -50,11 +55,37 @@ describe('callHtrService', () => {
     expect(seen[0]!.bytes).toBeGreaterThan(file.data.length);
   });
 
+  it('tags the request so its progress can be asked for, and reports it as waiting until reading starts', async () => {
+    seen = [];
+    Object.assign(htr, { serviceUrl: `http://127.0.0.1:${PORT}/slow?delay=50&x=`, timeoutMs: 5000, token: '' });
+    const reports: { pagesRead: number; waiting: boolean }[] = [];
+    await callHtrService(file, 3, (p) => reports.push(p));
+    expect(seen[0]!.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(reports[0]).toEqual({ pagesRead: 0, waiting: true });
+  });
+
   it('reports a service that does not answer in time as a retryable error', async () => {
     Object.assign(htr, { serviceUrl: `http://127.0.0.1:${PORT}/slow?delay=1500&x=`, timeoutMs: 300, token: '' });
     const err = await callHtrService(file).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HtrServiceError);
     expect((err as HtrServiceError).permanent).toBe(false);
     expect((err as Error).message).toMatch(/no response within/);
+  });
+
+  it('gives long papers more time than the configured minimum', () => {
+    Object.assign(htr, { timeoutMs: 1_800_000 });
+    expect(htrTimeoutMs(0)).toBe(1_800_000);              // page count unknown
+    expect(htrTimeoutMs(3)).toBe(1_800_000);              // short paper: the configured limit
+    expect(htrTimeoutMs(14)).toBe(14 * 5 * 60_000);       // 14 pages: 70 minutes
+  });
+
+  it('sends one paper at a time, so a queued paper does not use up its time limit waiting', async () => {
+    seen = [];
+    Object.assign(htr, { serviceUrl: `http://127.0.0.1:${PORT}/slow?delay=400&x=`, timeoutMs: 600, token: '' });
+    const t0 = Date.now();
+    // Sent together, these would overlap; one at a time, each gets its own 600 ms.
+    const out = await Promise.all([callHtrService(file), callHtrService(file)]);
+    expect(out.map((o) => o.model)).toEqual(['stub', 'stub']);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(780);
   });
 });

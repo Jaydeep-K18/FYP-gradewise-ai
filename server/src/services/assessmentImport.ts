@@ -183,17 +183,27 @@ export function normaliseImport(raw: AiImport): Omit<AssessmentImport, 'readBy'>
   };
 }
 
-export async function importAssessment(questionPaper: ValidatedFile, answerKey: ValidatedFile): Promise<AssessmentImport> {
+export async function importAssessment(questionPaper: ValidatedFile | null, answerKey: ValidatedFile): Promise<AssessmentImport> {
+  const parts: Parameters<ReturnType<typeof getAiProvider>['generateStructured']>[0]['parts'] = questionPaper
+    ? [
+        { type: 'text', text: 'Document 1: the question paper.' },
+        { type: 'file', mimeType: questionPaper.mimeType, data: questionPaper.data, name: questionPaper.originalName },
+        { type: 'text', text: 'Document 2: the answer key.' },
+        { type: 'file', mimeType: answerKey.mimeType, data: answerKey.data, name: answerKey.originalName },
+      ]
+    : [
+        {
+          type: 'text',
+          text:
+            "Only the answer key was provided; there is no separate question paper. Take each question's text and marks from the answer key itself. " +
+            "If the key does not state a question's text, set text to '' and say so in issues. questionPage refers to the answer key.",
+        },
+        { type: 'file', mimeType: answerKey.mimeType, data: answerKey.data, name: answerKey.originalName },
+      ];
   const result = await getAiProvider().generateStructured({
     task: 'extraction',
     system: IMPORT_SYSTEM,
-    parts: [
-      { type: 'text', text: 'Document 1: the question paper.' },
-      { type: 'file', mimeType: questionPaper.mimeType, data: questionPaper.data, name: questionPaper.originalName },
-      { type: 'text', text: 'Document 2: the answer key.' },
-      { type: 'file', mimeType: answerKey.mimeType, data: answerKey.data, name: answerKey.originalName },
-      { type: 'text', text: 'Return the assessment as specified.' },
-    ],
+    parts: [...parts, { type: 'text', text: 'Return the assessment as specified.' }],
     schema: AiImportSchema,
     temperature: 0,
   });

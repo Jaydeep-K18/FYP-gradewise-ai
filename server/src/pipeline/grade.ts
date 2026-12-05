@@ -1,5 +1,6 @@
 import {
   type AiSuggestion,
+  type AnswerLanguage,
   type CriterionResult,
   type CriterionVerdict,
   type ExtractedAnswer,
@@ -142,7 +143,7 @@ function interpretRun(item: GradingItem, output: GradingOutput | null, index: nu
   };
 }
 
-function systemSuggestion(item: GradingItem, isMock: boolean, kind: 'not_found' | 'illegible'): AiSuggestion {
+function systemSuggestion(item: GradingItem, isMock: boolean, kind: 'not_found' | 'illegible' | 'script'): AiSuggestion {
   const base = {
     provider: 'system',
     model: 'none',
@@ -151,6 +152,18 @@ function systemSuggestion(item: GradingItem, isMock: boolean, kind: 'not_found' 
     selfReportedConfidence: null,
     generatedAt: new Date().toISOString(),
   };
+  if (kind === 'script') {
+    return {
+      ...base,
+      status: 'failed',
+      suggestedMarks: null,
+      criteria: [],
+      summary: '',
+      runMarks: [],
+      error:
+        'This answer is in a script the GradeWise handwriting model cannot read yet, so no marks are suggested. Read it on the scan and enter marks, or type the answer in to get an AI suggestion.',
+    };
+  }
   if (kind === 'illegible') {
     return {
       ...base,
@@ -162,21 +175,17 @@ function systemSuggestion(item: GradingItem, isMock: boolean, kind: 'not_found' 
       error: 'The handwriting for this answer could not be read, so no marks are suggested. Grade it from the scan.',
     };
   }
+  // Not located is not the same as not attempted: the reader may have missed the question number.
+  // Suggesting 0 here would silently penalise the student for a recognition failure.
   return {
     ...base,
-    status: 'ok',
-    suggestedMarks: 0,
-    criteria: item.question.criteria.map((c) => ({
-      criterionId: String(c._id),
-      maxMarks: c.marks,
-      awardedMarks: 0,
-      verdict: 'not_met',
-      explanation: 'No answer was found for this question.',
-      evidence: [],
-    })),
-    summary: 'No answer to this question was found on the paper, so 0 marks are suggested.',
-    runMarks: [0],
-    error: null,
+    status: 'failed',
+    suggestedMarks: null,
+    criteria: [],
+    summary: '',
+    runMarks: [],
+    error:
+      'No answer to this question was located on the paper, so no marks are suggested. The handwriting reader may have missed the question number: check the scan and the writing that was not matched to any question. Enter 0 only if the question was not attempted.',
   };
 }
 
@@ -189,7 +198,7 @@ export async function gradeAnswers(
   provider: AiProvider,
   items: GradingItem[],
   pageQuality: PageQuality[],
-  options: { runs: number; questionsPerCall: number },
+  options: { runs: number; questionsPerCall: number; concurrency?: number; answerLanguage?: AnswerLanguage },
 ): Promise<Map<string, GradedQuestion>> {
   const graded = new Map<string, GradedQuestion>();
   const route = (item: GradingItem, ai: AiSuggestion, extra: { criterionDisagreement: boolean; adjusted: boolean }): GradedQuestion => ({
@@ -206,12 +215,15 @@ export async function gradeAnswers(
       criterionDisagreement: extra.criterionDisagreement,
       marksAdjusted: extra.adjusted,
       selfReportedConfidence: ai.selfReportedConfidence,
+      answerLanguage: options.answerLanguage,
     }),
   });
 
   const gradable: GradingItem[] = [];
   for (const item of items) {
-    if (!item.answer.found) {
+    if (!item.answer.found && item.answer.notRead === 'script_not_supported') {
+      graded.set(String(item.question._id), route(item, systemSuggestion(item, provider.isMock, 'script'), { criterionDisagreement: false, adjusted: false }));
+    } else if (!item.answer.found) {
       graded.set(String(item.question._id), route(item, systemSuggestion(item, provider.isMock, 'not_found'), { criterionDisagreement: false, adjusted: false }));
     } else if (item.answer.legibility === 'illegible') {
       graded.set(String(item.question._id), route(item, systemSuggestion(item, provider.isMock, 'illegible'), { criterionDisagreement: false, adjusted: false }));
@@ -220,33 +232,44 @@ export async function gradeAnswers(
     }
   }
 
+  type RunOutput = { data: GradingOutput | null; model: string; modelVersion: string | null; temperature: number; provider: string; error: string | null };
+  const chunks: { items: GradingItem[]; prompt: string }[] = [];
   for (let start = 0; start < gradable.length; start += options.questionsPerCall) {
-    const chunk = gradable.slice(start, start + options.questionsPerCall);
-    const prompt = buildPrompt(chunk);
-    const outputs: { data: GradingOutput | null; model: string; provider: string; error: string | null }[] = [];
-    for (let run = 0; run < options.runs; run += 1) {
-      try {
-        const res = await provider.generateStructured({
-          task: 'grading',
-          system: GRADING_SYSTEM,
-          parts: [{ type: 'text', text: prompt }],
-          schema: GradingOutputSchema,
-          // Run 1 is deterministic; later runs sample so that agreement between runs is informative.
-          temperature: run === 0 ? 0 : 0.7,
-        });
-        outputs.push({ data: res.data, model: res.model, provider: res.provider, error: null });
-      } catch (err) {
-        if (err instanceof AiError && !err.retryable && err.kind !== 'auth' && err.kind !== 'bad_request') {
-          logger.warn({ run, kind: err.kind }, 'grading run produced no usable output');
-          outputs.push({ data: null, model: 'unknown', provider: provider.name, error: err.message });
-        } else {
-          throw err;
-        }
+    const items = gradable.slice(start, start + options.questionsPerCall);
+    chunks.push({ items, prompt: buildPrompt(items) });
+  }
+
+  // Every (question group, run) call is independent, so they are sent together (bounded by
+  // options.concurrency and the provider's rate limiter) instead of one after another. Results are
+  // collected by position, so the outcome is the same as the sequential order.
+  const calls = chunks.flatMap((chunk, c) => Array.from({ length: options.runs }, (_, run) => ({ c, run, prompt: chunk.prompt })));
+  const results = await mapLimit(calls, options.concurrency ?? 1, async ({ run, prompt }): Promise<RunOutput> => {
+    // Run 1 is deterministic; later runs sample so that agreement between runs is informative.
+    const temperature = run === 0 ? 0 : 0.7;
+    try {
+      const res = await provider.generateStructured({
+        task: 'grading',
+        system: GRADING_SYSTEM,
+        parts: [{ type: 'text', text: prompt }],
+        schema: GradingOutputSchema,
+        temperature,
+      });
+      return { data: res.data, model: res.model, modelVersion: res.modelVersion ?? null, temperature, provider: res.provider, error: null };
+    } catch (err) {
+      if (err instanceof AiError && !err.retryable && err.kind !== 'auth' && err.kind !== 'bad_request') {
+        logger.warn({ run, kind: err.kind }, 'grading run produced no usable output');
+        return { data: null, model: 'unknown', modelVersion: null, temperature, provider: provider.name, error: err.message };
       }
+      throw err;
     }
+  });
+
+  for (const [c, { items: chunk }] of chunks.entries()) {
+    const outputs = results.filter((_, k) => calls[k]?.c === c);
 
     chunk.forEach((item, index) => {
       const runs = outputs.map((o) => ({ o, interpreted: interpretRun(item, o.data, index) }));
+      const runLog = runs.map((r) => ({ model: r.o.model, modelVersion: r.o.modelVersion, temperature: r.o.temperature, ok: r.interpreted !== null }));
       const valid = runs.filter((r): r is { o: (typeof outputs)[number]; interpreted: InterpretedRun } => r.interpreted !== null);
       const primary = valid[0];
       if (!primary) {
@@ -262,6 +285,7 @@ export async function gradeAnswers(
           summary: '',
           selfReportedConfidence: null,
           runMarks: [],
+          runs: runLog,
           error: `${error} Grade this answer manually.`,
           generatedAt: new Date().toISOString(),
         };
@@ -282,6 +306,7 @@ export async function gradeAnswers(
         summary: primary.interpreted.summary,
         selfReportedConfidence: primary.interpreted.confidence,
         runMarks: valid.map((r) => r.interpreted.total),
+        runs: runLog,
         error: null,
         generatedAt: new Date().toISOString(),
       };
@@ -289,4 +314,27 @@ export async function gradeAnswers(
     });
   }
   return graded;
+}
+
+/**
+ * Runs fn over items with at most `limit` calls in flight and returns results in input order.
+ * After the first failure no new calls start; calls already running finish, then the error is thrown.
+ */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failure: { error: unknown } | null = null;
+  const lane = async () => {
+    while (!failure && next < items.length) {
+      const i = next++;
+      try {
+        results[i] = await fn(items[i] as T);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, lane));
+  if (failure) throw (failure as { error: unknown }).error;
+  return results;
 }

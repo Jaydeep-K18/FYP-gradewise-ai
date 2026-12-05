@@ -79,6 +79,16 @@ describe('text utilities', () => {
     expect(matchQuote('', a).verified).toBe(false);
   });
 
+  it('checks quotes in Hindi, Marathi and Gujarati without losing vowel signs', () => {
+    const hi = 'प्रकाश संश्लेषण में पौधे सूर्य के प्रकाश से ग्लूकोज बनाते हैं।';
+    expect(matchQuote('पौधे सूर्य के प्रकाश से ग्लूकोज बनाते हैं', hi).verified).toBe(true);
+    expect(matchQuote('पौधे रात में ऑक्सीजन लेते हैं', hi).verified).toBe(false);
+    // "दिन" (day) and "दान" (donation) differ only in a vowel sign; stripping marks would make them equal.
+    expect(matchQuote('दान', 'दिन').verified).toBe(false);
+    expect(matchQuote('वनस्पती सूर्यप्रकाशाचा वापर करतात', 'हिरव्या वनस्पती सूर्यप्रकाशाचा वापर करतात.').verified).toBe(true);
+    expect(matchQuote('છોડ સૂર્યપ્રકાશનો ઉપયોગ કરે છે', 'લીલા છોડ સૂર્યપ્રકાશનો ઉપયોગ કરે છે.').verified).toBe(true);
+  });
+
   it('measures agreement between two transcriptions', () => {
     expect(wordSimilarity('the cat sat', 'the cat sat')).toBe(1);
     expect(wordSimilarity('', '')).toBe(1);
@@ -222,8 +232,11 @@ describe('grading stage', () => {
     const q = question();
     const provider = scripted([output({ marks: 1, evidence: [] }, { marks: 2, evidence: [] })]);
     const blank = (await gradeAnswers(provider, [{ question: q, answer: answer({ questionId: String(q._id), found: false, text: '', legibility: 'blank', labelMatch: 'missing' }) }], [], opts)).get(String(q._id));
-    expect(blank?.ai.suggestedMarks).toBe(0);
+    // Not located is not "not attempted": no 0 is suggested and the teacher must look at the scan.
+    expect(blank?.ai.suggestedMarks).toBeNull();
+    expect(blank?.ai.status).toBe('failed');
     expect(blank?.review.reasons.map((r) => r.code)).toEqual(['ANSWER_NOT_FOUND']);
+    expect(blank?.review.level).toBe('required');
     const unreadable = (await gradeAnswers(provider, [{ question: q, answer: answer({ questionId: String(q._id), legibility: 'illegible' }) }], [], opts)).get(String(q._id));
     expect(unreadable?.ai.status).toBe('failed');
     expect(unreadable?.ai.suggestedMarks).toBeNull();
@@ -239,6 +252,52 @@ describe('grading stage', () => {
     expect(failed?.ai.status).toBe('failed');
     expect(failed?.review.reasons.map((r) => r.code)).toContain('AI_OUTPUT_INVALID');
     await expect(gradeAnswers(scripted([new AiError('rate_limited', 'quota')]), item, [], opts)).rejects.toMatchObject({ kind: 'rate_limited' });
+  });
+
+  it('sends grading calls together when allowed, with the same result as one after another', async () => {
+    const qs = [question(), question(), question()];
+    const items = qs.map((q) => ({ question: q, answer: answer({ questionId: String(q._id) }) }));
+    const first = output({ marks: 1, evidence: ['using sunlight'] }, { marks: 2, evidence: ['water and carbon dioxide'] });
+    const second = output({ marks: 0, evidence: [] }, { marks: 0.5, evidence: ['water and carbon dioxide'], verdict: 'partially_met' });
+    // A provider that answers run 1 (temperature 0) and run 2 differently, after a delay, and records overlap.
+    const slow = () => {
+      let inFlight = 0;
+      const stats = { max: 0, calls: 0 };
+      const provider: AiProvider = {
+        name: 'fake',
+        isMock: false,
+        async generateStructured<T>(request: StructuredRequest<T>) {
+          stats.calls += 1;
+          inFlight += 1;
+          stats.max = Math.max(stats.max, inFlight);
+          await new Promise((r) => setTimeout(r, 20));
+          inFlight -= 1;
+          return { data: request.schema.parse(request.temperature === 0 ? first : second), provider: 'fake', model: 'fake-1' };
+        },
+      };
+      return { provider, stats };
+    };
+    const seq = slow();
+    const one = await gradeAnswers(seq.provider, items, [], { runs: 2, questionsPerCall: 1, concurrency: 1 });
+    const par = slow();
+    const many = await gradeAnswers(par.provider, items, [], { runs: 2, questionsPerCall: 1, concurrency: 4 });
+    expect(seq.stats).toEqual({ max: 1, calls: 6 });
+    expect(par.stats).toEqual({ max: 4, calls: 6 });
+    for (const q of qs) {
+      const a = one.get(String(q._id));
+      const b = many.get(String(q._id));
+      expect(b?.ai.runMarks).toEqual([3, 0.5]);
+      expect(b?.ai.suggestedMarks).toBe(a?.ai.suggestedMarks);
+      expect(b?.review).toEqual(a?.review);
+    }
+  });
+
+  it('stops starting grading calls after a transient failure and rethrows it', async () => {
+    const q = question();
+    const provider = scripted([new AiError('rate_limited', 'quota')]);
+    const items = [q, question(), question()].map((x) => ({ question: x, answer: answer({ questionId: String(x._id) }) }));
+    await expect(gradeAnswers(provider, items, [], { runs: 2, questionsPerCall: 1, concurrency: 2 })).rejects.toMatchObject({ kind: 'rate_limited' });
+    expect(provider.calls.length).toBe(2); // the two calls already started; none after the failure
   });
 
   it('gives the model the student answer as data and never the other students', async () => {

@@ -1,6 +1,39 @@
 # GradeWise AI — Status
 
-Last updated: 2026-11-20, 13:45.
+Last updated: 2026-12-05.
+
+## Sprint 2026-12-04/05 (literature-survey gaps, speed, multilingual, answer location)
+
+Six documents in `docs/`: `PERFORMANCE_OPTIMIZATION.md`, `HTR_AND_EXTRACTION_IMPROVEMENTS.md`, `HTR_MODEL_RESEARCH_AND_COMPARISON.md`, `MULTILINGUAL_SUPPORT.md`, `PROJECT_DIFFERENTIATION.md`, `TESTING_AND_BENCHMARKS.md`.
+
+- **Answer location:** copied question text, headings and partly read numbers. Located answers on two real papers: 10 → 20 and 5 → 20 of 20 (development papers, not held out). Answers located this way are marked inferred and routed to review.
+- **Teacher can type or correct an answer's text** before deciding. That one question is re-graded; the machine reading is kept and the change audited.
+- **Routing:** marks resting on a doubtful line → required review; an answer with any doubtful line is never routine. Model version, prompt and temperature are stored per grading run.
+- **Multilingual:** answer-language setting. Hindi, Marathi and Gujarati papers are not read; they go to required review, and the teacher reads or types them in. Typed Indic answers graded correctly 25/25 (constructed set). Indic combining marks are kept; the CSV has a BOM.
+- **Progress:** the batch view shows the page being read.
+- **Measured:**
+  - Page CER 16.8% = 9.6% reading + rest line finding (about 43%).
+  - Unflagged lines badly wrong: 2.2% (GNHK) and 0.8% (CVL).
+  - Calibration ECE 0.066 (GNHK) vs 0.213 (CVL, over-confident).
+  - Speed: the main model is 81% of reading time; 8 threads × batch 8 is already optimal.
+  - One vs six questions per grading call: 10/14 same totals, quotes verified 99% vs 92–95%.
+- **Owner decisions pending:**
+  - grading questions per call (1 vs 6);
+  - cascade threshold: measured on a real paper, 0.6 is only 5% faster on the CPU and changes 7 of 77 lines, so 0.8 stays (§9 of `PERFORMANCE_OPTIMIZATION.md`);
+  - GPU host for htr-service (needed for the speed target).
+- **Owner decisions taken:** no blind marking or agreement features; WiSE-FT seed repeats deferred; HTR model not replaced (none recommended).
+- **Speed sprint (2026-12-05), details in `PERFORMANCE_OPTIMIZATION.md` §7:**
+  - Laptop: two real papers read in 37.8 min with one attempt each (previously 72 min and 3 attempts for one paper). 15 such papers would take about 4.8 h on this CPU.
+  - Free Colab T4, exact deployed weights, public GNHK data only:
+    - fp32 output is identical to the laptop's (1,906/1,906 lines);
+    - fp16 reads 24.9 lines/s at 11.89% CER (laptop: 0.41 lines/s);
+    - with reading on the GPU, line finding becomes the bottleneck;
+    - the text detector on the T4 cuts line finding from 4.46 to 1.65 s/page with identical line boxes on all 60 pages. This was measured in `bench_gpu.py` only and is not yet a service setting.
+  - New opt-in settings, defaults unchanged: `HTR_HALF`, `HTR_BATCH_SIZE`, `HTR_SEGMENT_WORKERS`. Line finding runs 2.0× faster with 4 processes.
+  - Under 5 minutes for 15 papers is reachable only on a GPU host and only for papers of a few pages (estimate). It is not reachable on the laptop.
+  - Grading: a paper's Gemini calls are now sent together (`GRADING_CONCURRENCY`, default 6, still under the per-minute limit). Measured 30.5 s → 14.4 s on a 4-call test, identical marks. Details in `PERFORMANCE_OPTIMIZATION.md` §8. New `HTR_DETECTOR_GPU=1` for GPU hosts (§9).
+- **Tests:** server 94, client 56, HTR 29; typecheck clean.
+
 
 ## Direction
 
@@ -99,7 +132,7 @@ The cascade at 0.8 matches WiSE base while re-reading only about 66% of lines wi
   - Line boxes on the scan; per-line confidence and the model that read the line.
   - Dashboard card showing both cascade models and every measured evaluation, including unseen writers.
   - Works without a Gemini key (manual marking).
-- **Tests:** server 76, client 53, HTR 25, all passing. Typecheck clean.
+- **Tests (2026-11-20):** server 76, client 53, HTR 25. See the sprint section above for current counts.
 - **Deployment files:** `Dockerfile`, `htr/Dockerfile` (now ships both cascade models), `docker-compose.yml`, `docs/deployment.md`. Both images were built and smoke-tested earlier.
 
 ## Blocked on the user

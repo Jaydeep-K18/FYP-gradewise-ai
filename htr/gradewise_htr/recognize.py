@@ -30,7 +30,7 @@ def model_version(path_or_name: str) -> str:
 
 class Recognizer:
     def __init__(self, model: str = DEFAULT_MODEL, num_beams: int = 1, max_new_tokens: int = 96,
-                 threads: int | None = None, quantize: bool = False):
+                 threads: int | None = None, quantize: bool = False, half: bool = False):
         if threads:
             torch.set_num_threads(threads)
         self.name = model
@@ -40,6 +40,12 @@ class Recognizer:
         # GPU when available (Colab/Kaggle); int8 dynamic quantisation is CPU-only.
         self.device = torch.device("cuda" if torch.cuda.is_available() and not quantize else "cpu")
         self.model.to(self.device)
+        if half:
+            # fp16 weights and activations: GPU only. Changes outputs slightly; measure CER before using it.
+            if self.device.type != "cuda":
+                raise ValueError("half precision needs a CUDA GPU")
+            self.model.half()
+            self.version += "+fp16"
         if quantize:
             # Dynamic int8 quantisation of Linear layers: smaller and usually faster on CPU.
             # Accuracy must be re-measured (evaluate.py --quantize) before deploying it.
@@ -76,13 +82,15 @@ class Recognizer:
             idx = order[s:s + batch_size]
             batch = [self.to_pil(images[i]) for i in idx]
             t0 = time.perf_counter()
-            pv = self.processor(images=batch, return_tensors="pt").pixel_values.to(self.device)
+            pv = self.processor(images=batch, return_tensors="pt").pixel_values.to(self.device, dtype=self.model.dtype)
             out = self.model.generate(pv, num_beams=self.num_beams, max_new_tokens=self.max_new_tokens,
                                       output_scores=True, return_dict_in_generate=True,
                                       early_stopping=self.num_beams > 1)
             texts = self.processor.batch_decode(out.sequences, skip_special_tokens=True)
+            # Confidence features in fp32 even for an fp16 model (a no-op for the fp32 production model).
             scores = self.model.compute_transition_scores(
-                out.sequences, out.scores, getattr(out, "beam_indices", None), normalize_logits=True)
+                out.sequences, tuple(s.float() for s in out.scores), getattr(out, "beam_indices", None),
+                normalize_logits=True)
             gen = out.sequences[:, 1:]
             dt = (time.perf_counter() - t0) / len(batch)
             for i, text in enumerate(texts):

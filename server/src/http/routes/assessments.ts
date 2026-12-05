@@ -78,6 +78,7 @@ assessmentsRouter.post('/', async (req, res) => {
     title: input.title,
     subject: input.subject ?? '',
     description: input.description ?? '',
+    answerLanguage: input.answerLanguage ?? 'en',
     questions: questionsFromInput(input),
   });
   await audit({ action: 'assessment.created', actor: user, assessment: assessment._id, summary: `Created assessment "${assessment.title}"` });
@@ -108,7 +109,7 @@ function importError(err: AiError): HttpError {
 }
 
 /**
- * Reads a draft assessment from a question paper and an answer key. Nothing is saved: the client
+ * Reads a draft assessment from an answer key and, optionally, the question paper. Nothing is saved: the client
  * shows the draft for the teacher to check and correct, then creates it with POST /api/assessments.
  */
 assessmentsRouter.post(
@@ -124,18 +125,17 @@ assessmentsRouter.post(
       const user = me(req);
       const paperFile = files.questionPaper?.[0];
       const keyFile = files.answerKey?.[0];
-      if (!paperFile || !keyFile) throw badRequest('Upload both the question paper and the answer key');
-      const [paper, key] = await Promise.all([
-        validateUpload(paperFile.originalname, await readFile(paperFile.path)),
-        validateUpload(keyFile.originalname, await readFile(keyFile.path)),
-      ]);
-      if (!paper.ok) throw badRequest(`Question paper: ${paper.reason}`);
+      if (!keyFile) throw badRequest('Upload the answer key');
+      const key = await validateUpload(keyFile.originalname, await readFile(keyFile.path));
       if (!key.ok) throw badRequest(`Answer key: ${key.reason}`);
-      if (paper.file.sha256 === key.file.sha256) throw badRequest('The question paper and the answer key are the same file');
+      // The question paper is optional: many answer keys print the questions too.
+      const paper = paperFile ? await validateUpload(paperFile.originalname, await readFile(paperFile.path)) : null;
+      if (paper && !paper.ok) throw badRequest(`Question paper: ${paper.reason}`);
+      if (paper?.ok && paper.file.sha256 === key.file.sha256) throw badRequest('The question paper and the answer key are the same file');
       if (!aiConfigured()) throw importError(new AiError('not_configured', 'not configured'));
 
       const started = Date.now();
-      const result = await importAssessment(paper.file, key.file).catch((e: unknown) => {
+      const result = await importAssessment(paper?.ok ? paper.file : null, key.file).catch((e: unknown) => {
         throw e instanceof AiError ? importError(e) : e;
       });
       logger.info(
@@ -161,7 +161,13 @@ assessmentsRouter.put('/:id', async (req, res) => {
   if (await Submission.exists({ assessment: assessment._id })) {
     throw conflict('This assessment already has papers, so its rubric is locked. Duplicate the assessment to change the rubric.');
   }
-  assessment.set({ title: input.title, subject: input.subject ?? '', description: input.description ?? '', questions: questionsFromInput(input, assessment) });
+  assessment.set({
+    title: input.title,
+    subject: input.subject ?? '',
+    description: input.description ?? '',
+    answerLanguage: input.answerLanguage ?? 'en',
+    questions: questionsFromInput(input, assessment),
+  });
   await assessment.save();
   await audit({ action: 'assessment.updated', actor: user, assessment: assessment._id, summary: `Updated assessment "${assessment.title}"` });
   res.json({ assessment: await dto(assessment) });
@@ -183,6 +189,7 @@ assessmentsRouter.post('/:id/duplicate', async (req, res) => {
     title: `${source.title} (copy)`.slice(0, 160),
     subject: source.subject,
     description: source.description,
+    answerLanguage: source.answerLanguage ?? 'en',
     questions: source.questions.map((q) => ({
       label: q.label,
       text: q.text,
@@ -292,9 +299,10 @@ assessmentsRouter.post('/:id/submissions', upload.array('files', UPLOAD_LIMITS.m
 
 assessmentsRouter.get('/:id/progress', async (req, res) => {
   const assessment = await ownAssessment(req);
-  const [rows, worker] = await Promise.all([
+  const [rows, worker, reading] = await Promise.all([
     Submission.aggregate<{ _id: SubmissionStatus; n: number }>([{ $match: { assessment: assessment._id } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
     workerStatus(),
+    Submission.find({ assessment: assessment._id, status: 'extracting', progress: { $ne: null } }).select('studentName progress').lean(),
   ]);
   const byStatus: Record<SubmissionStatus, number> = { uploaded: 0, queued: 0, extracting: 0, grading: 0, needs_review: 0, finalized: 0, failed: 0 };
   for (const r of rows) byStatus[r._id] = r.n;
@@ -306,6 +314,9 @@ assessmentsRouter.get('/:id/progress', async (req, res) => {
     failed: byStatus.failed,
     active: processing > 0,
     worker,
+    reading: reading
+      .filter((s) => s.progress)
+      .map((s) => ({ submissionId: String(s._id), studentName: s.studentName, pagesRead: s.progress!.pagesRead, pages: s.progress!.pages, waiting: s.progress!.waiting })),
   };
   res.json(body);
 });
@@ -394,7 +405,9 @@ assessmentsRouter.get('/:id/results.csv', async (req, res) => {
   const safeName = assessment.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60) || 'results';
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${safeName}-results.csv"`);
-  res.send(resultsToCsv(assessment.toObject(), results));
+  // Byte-order mark: Excel on Windows otherwise reads UTF-8 as the local code page and garbles
+  // non-English names and labels (Devanagari, Gujarati).
+  res.send(`\uFEFF${resultsToCsv(assessment.toObject(), results)}`);
 });
 
 assessmentsRouter.get('/:id/insights', async (req, res) => {

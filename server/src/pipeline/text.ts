@@ -6,14 +6,18 @@
 
 export const ILLEGIBLE_MARKER = '[illegible]';
 
-/** Lower-case, strip punctuation and collapse whitespace so comparisons ignore formatting. */
+/**
+ * Lower-case, strip punctuation and collapse whitespace so comparisons ignore formatting.
+ * Combining marks (\p{M}) are kept: in Devanagari and Gujarati they are the vowel signs and virama,
+ * so dropping them would cut Hindi, Marathi and Gujarati words into fragments.
+ */
 export function normalizeText(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
     .replace(/\[illegible\]/g, ' ')
     .replace(/[‘’“”"'`]/g, '')
-    .replace(/[^\p{L}\p{N}\s+\-*/=<>^%.]/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s+\-*/=<>^%.]/gu, ' ')
     .replace(/(?<!\d)\.(?!\d)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -22,6 +26,20 @@ export function normalizeText(text: string): string {
 export function tokenize(text: string): string[] {
   const n = normalizeText(text);
   return n === '' ? [] : n.split(' ');
+}
+
+/**
+ * True when `quote` contains a run of at least three consecutive words of `line` (or the whole line when it
+ * is two words long). Used to tell whether quoted evidence came from a particular recognised line.
+ */
+export function sharesPhrase(quote: string, line: string): boolean {
+  const q = tokenize(quote);
+  const l = tokenize(line);
+  if (l.length < 2 || q.length === 0) return false;
+  const k = Math.min(3, l.length);
+  const hay = ` ${q.join(' ')} `;
+  for (let i = 0; i + k <= l.length; i++) if (hay.includes(` ${l.slice(i, i + k).join(' ')} `)) return true;
+  return false;
 }
 
 export function countIllegible(text: string): number {

@@ -25,6 +25,7 @@ const rubric = (): AssessmentInput => ({
   title: 'Biology Unit Test 1',
   subject: 'Biology',
   description: '',
+  answerLanguage: 'en',
   questions: [
     {
       label: '1',
@@ -304,6 +305,7 @@ describe('full grading workflow', () => {
     const csv = await agent.get(`/api/assessments/${assessmentId}/results.csv`);
     expect(csv.headers['content-type']).toContain('text/csv');
     expect(csv.text).toContain('21CS045,Asha Rao,3,1,4,4,100,Final (teacher approved)');
+    expect(csv.text.charCodeAt(0)).toBe(0xfeff); // so Excel reads it as UTF-8
 
     const insights = (await agent.get(`/api/assessments/${assessmentId}/insights`)).body;
     expect(insights.overall).toEqual({ n: 2, meanAbsoluteError: 0.25, exactAgreement: 0.5, withinOneMark: 1, overrideRate: 0.5 });
@@ -321,6 +323,54 @@ describe('full grading workflow', () => {
     const reopened = await agent.post(`/api/evaluations/${evals[1]!.id}/reopen`).set(H);
     expect(reopened.body.evaluation.decision).toMatchObject({ status: 'pending', finalMarks: null });
     expect(reopened.body.submission).toMatchObject({ status: 'needs_review', finalTotal: null });
+  });
+
+  it('lets the teacher correct an answer text before deciding, then re-grades only that question', async () => {
+    const [q1, q2] = evals as [EvaluationDTO, EvaluationDTO];
+    const put = (id: string, text: string) => agent.put(`/api/evaluations/${id}/answer-text`).set(H).send({ text });
+    expect((await put(q1.id, 'Plants make food.')).status).toBe(409); // Q1 already has a decision
+    expect((await put(q2.id, '   ')).status).toBe(400); // blank: record 0 marks instead
+
+    const prompts: string[] = [];
+    setAiProvider({
+      name: 'fake-regrade',
+      isMock: false,
+      generateStructured: async (req) => {
+        prompts.push(req.parts.map((p) => ('text' in p ? p.text : '')).join(''));
+        const data = {
+          results: [{ questionRef: 'q1', criteria: [{ criterionRef: 'c1', verdict: 'met', awardedMarks: 1, evidence: ['mitochondria'], explanation: 'Named.' }], summary: 'Correct.', confidence: 'high' }],
+        };
+        return { data: req.schema.parse(data), provider: 'fake-regrade', model: 'fake-2' };
+      },
+    });
+    const res = await put(q2.id, 'The mitochondria is the powerhouse.\n');
+    expect(res.status).toBe(200);
+    // Only this one question went to the AI (one call per grading run), with the teacher's text.
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain('The mitochondria is the powerhouse.');
+    expect(prompts[0]).not.toContain('photosynthesis');
+    expect(res.body.evaluation).toMatchObject({ decision: { status: 'pending', finalMarks: null }, ai: { status: 'ok', suggestedMarks: 1, model: 'fake-2' } });
+    expect(res.body.evaluation.review.level).toBe('routine');
+
+    const detail = (await agent.get(`/api/submissions/${submissionId}`)).body as SubmissionDetailResponse;
+    const answer = detail.extraction?.answers.find((a) => a.questionId === q2.questionId);
+    expect(answer).toMatchObject({
+      text: 'The mitochondria is the powerhouse.',
+      recognition: { engine: 'teacher' },
+      corrected: { machineText: 'Mitochondria', byName: 'Teacher One' },
+    });
+    // The other question's reading and evaluation are untouched.
+    expect(detail.extraction?.answers.find((a) => a.questionId === q1.questionId)?.corrected).toBeUndefined();
+    expect(detail.evaluations[0]?.decision.status).toBe('edited');
+
+    // A second correction keeps the recogniser's original reading for comparison.
+    await put(q2.id, 'Mitochondria.');
+    setAiProvider(clean);
+    const again = (await agent.get(`/api/submissions/${submissionId}`)).body as SubmissionDetailResponse;
+    expect(again.extraction?.answers.find((a) => a.questionId === q2.questionId)?.corrected?.machineText).toBe('Mitochondria');
+
+    const history = (await agent.get(`/api/evaluations/${q2.id}/history`)).body.events;
+    expect(history.filter((e: { action: string }) => e.action === 'evaluation.answer_corrected')).toHaveLength(2);
   });
 
   it('bulk-approves only routine suggestions, as an audited teacher action', async () => {

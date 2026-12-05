@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GradeWise AI explained</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a clear project briefing a student can read aloud to a professor; calm, exact, honest.
+   IDEA: a planning office's project file: ruled tables, a stamped verdict, a route plan of the paper's journey.
+   PICTURE: the paper's journey, six stations from scan to approved mark, as a ruled route strip.
+   COLOUR and TYPE: stone ground, black ink, brick red for the teacher's stamp; Schibsted Grotesk throughout.
+   LAYOUT: left-aligned document, table-led, section links on top, conclusion first. */
+:root{color-scheme:light dark;
+--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#111,#ece8e2);
+--soft:light-dark(#55504a,#a9a39b);--rule:light-dark(#111,#ece8e2);--line:light-dark(#cdc8c0,#3a352f);
+--brick:light-dark(#c8371e,#ef6a4f);--tint:light-dark(#f4f1ec,#1c1916)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 14px;text-wrap:balance;font-weight:700;letter-spacing:-.01em}
+h2{font-size:clamp(26px,3vw,34px);line-height:1.1;margin:0 0 14px;text-wrap:balance;border-top:4px solid var(--rule);padding-top:14px}
+h3{font-size:19px;margin:26px 0 6px}
+p,li{max-width:72ch}
+.lede{font-size:19px;max-width:66ch}
+.soft{color:var(--soft)}
+a{color:var(--brick)}
+html{scroll-padding-top:72px}
+.scroll{overflow-x:auto}.scroll a{flex:none}
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);background:var(--panel);border-bottom:1px solid var(--line)}
+nav a{white-space:nowrap;text-decoration:none;color:var(--ink);padding:8px 12px;border-radius:6px;font-size:14px}
+nav a:hover,nav a:focus-visible{background:var(--tint);outline:2px solid var(--brick)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.stamp{display:inline-block;border:3px solid var(--brick);color:var(--brick);font-weight:700;padding:6px 12px;transform:rotate(-2deg);border-radius:4px;margin:6px 0 18px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:0;border-top:2px solid var(--rule);border-bottom:2px solid var(--rule);margin:26px 0}
+.figs div{padding:16px 14px;border-left:1px solid var(--line)}.figs div:first-child{border-left:0}
+.figs b{display:block;font-size:clamp(28px,3.4vw,40px);line-height:1.05;white-space:nowrap}
+.figs span{font-size:14px;color:var(--soft)}
+/* route strip */
+.route{list-style:none;padding:0;margin:22px 0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:2px solid var(--rule);background:var(--panel)}
+.route li{padding:16px 14px 18px;border-left:1px solid var(--line);position:relative;max-width:none}
+.route li:first-child{border-left:0}
+.route .n{font-size:40px;font-weight:700;line-height:1;display:block}
+.route .who{display:inline-block;font-size:13px;margin:8px 0 4px;padding:2px 8px;border-radius:99px;background:var(--tint);border:1px solid var(--line)}
+.route .teacher .who{background:var(--brick);color:#fff;border-color:var(--brick)}
+.route .teacher .n{color:var(--brick)}
+.route b{display:block;font-size:17px;line-height:1.25}
+.route small{display:block;color:var(--soft);font-size:14px;margin-top:4px}
+@media(max-width:1000px){.route{grid-template-columns:repeat(3,minmax(0,1fr))}.route li:nth-child(4){border-left:0}.route li:nth-child(n+4){border-top:1px solid var(--line)}}
+@media(max-width:600px){.route{grid-template-columns:minmax(0,1fr)}.route li{border-left:0;border-top:1px solid var(--line)}.route li:first-child{border-top:0}}
+table{width:100%;border-collapse:collapse;background:var(--panel);margin:14px 0 8px;font-size:15px}
+th{text-align:left;font-weight:700;border-bottom:2px solid var(--rule);padding:10px 12px;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:10px 12px;vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+tr.hi td{background:var(--tint);font-weight:600}
+.grp td{background:var(--tint);font-weight:700;border-bottom:2px solid var(--rule)}
+code{font-size:.92em;overflow-wrap:anywhere;background:var(--tint);padding:1px 5px;border-radius:4px}
+pre{overflow-x:auto;background:var(--panel);border:1px solid var(--line);padding:14px;border-radius:6px;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:22px}
+.card{background:var(--panel);border:1px solid var(--line);padding:18px 20px;border-radius:6px}
+.card h3{margin-top:0}
+.qa dt{font-weight:700;margin-top:16px}.qa dd{margin:4px 0 0;max-width:72ch}
+.copy{font:inherit;font-size:14px;min-height:44px;padding:0 16px;border:2px solid var(--rule);background:var(--panel);color:var(--ink);border-radius:6px;cursor:pointer}
+.copy:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:700}.stack td:empty{display:none}.stack tr{border-bottom:1px solid var(--line);padding-inline:10px}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header class="band"><div class="wrap">
+<h1>GradeWise AI: how it works, from scan to approved mark</h1>
+<p class="lede">GradeWise AI helps a teacher mark handwritten exam papers. Our own trained model reads the handwriting, an AI suggests marks against the teacher's rubric with evidence, and <strong>only the teacher can make a mark final</strong>.</p>
+<div class="stamp">The AI suggests. The teacher decides.</div>
+<div class="figs">
+<div><b>11.9%</b><span>character error rate of our handwriting model on GNHK test lines (pretrained model: 31.8%)</span></div>
+<div><b>8.1%</b><span>error rate on 283 writers the model never saw (CVL)</span></div>
+<div><b>16.8%</b><span>error rate on 60 full pages, including mistakes in finding the lines</span></div>
+<div><b>0</b><span>marks finalised without a teacher's decision</span></div>
+</div>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#journey">The workflow</a><a href="#parts">The parts</a><a href="#stack">Tech stack</a><a href="#reader">Handwriting model</a><a href="#grading">Grading and review</a><a href="#security">Security</a><a href="#testing">Testing</a><a href="#limits">Limitations</a><a href="#explain">How to explain it</a><a href="#run">Running it</a>
+</nav>
+
+<section class="band" id="journey"><div class="wrap">
+<h2>1. The workflow in plain words</h2>
+<p>Follow one student's paper through the system. Each step is stored separately, so if a mark is wrong we can see whether the problem was <em>reading</em> the handwriting or <em>judging</em> the answer.</p>
+<ol class="route">
+<li class="teacher"><span class="n">1</span><span class="who">Teacher</span><b>Create the assessment</b><small>Upload the question paper and answer key. The AI drafts questions, answers, marks and a rubric. The teacher checks and saves.</small></li>
+<li class="teacher"><span class="n">2</span><span class="who">Teacher</span><b>Upload answer sheets</b><small>One PDF or photo per student. The file is checked, stored privately and queued.</small></li>
+<li><span class="n">3</span><span class="who">Our model</span><b>Read the handwriting</b><small>Pages are straightened, split into lines, and each line is read by our trained models with a confidence score.</small></li>
+<li><span class="n">4</span><span class="who">Server</span><b>Match lines to questions</b><small>Using what the student wrote ("Q2", "Ans 3"). Unclear lines become <code>[illegible]</code> rather than guesses.</small></li>
+<li><span class="n">5</span><span class="who">Gemini AI</span><b>Suggest marks</b><small>Each rubric point is judged with quoted evidence. Quotes are checked, marks are kept in range, and doubtful cases are flagged.</small></li>
+<li class="teacher"><span class="n">6</span><span class="who">Teacher</span><b>Review and approve</b><small>The scan sits beside the suggestion. Approve, edit or reject; every decision is logged. Export results as CSV.</small></li>
+</ol>
+<p><strong>A simple analogy:</strong> it works like a teaching assistant who first types out each student's handwriting (step 3), then pencils suggested marks in the margin with reasons (step 5), and finally hands everything to the teacher, who signs off every mark (step 6). The assistant never writes in ink.</p>
+</div></section>
+
+<section class="band" id="parts"><div class="wrap">
+<h2>2. The parts of the system and how they talk</h2>
+<p>The system is a <strong>modular monolith</strong>: one main application split into clear modules, plus two helpers. It is not a collection of microservices, because a project this size does not need them.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Part</th><th>What it is</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Website (client)</td><td>React app in the browser</td><td>All the teacher's screens: dashboard, assessment editor, upload, progress, side-by-side review, results, audit history.</td></tr>
+<tr><td>API (server)</td><td>Node.js + Express</td><td>Sign-in, permissions, uploads and every data request. It answers quickly and never does slow work itself.</td></tr>
+<tr><td>Worker</td><td>A second Node.js process</td><td>Picks queued papers from the database and runs the slow pipeline in the background: reading, matching and grading.</td></tr>
+<tr><td>Database</td><td>MongoDB</td><td>Teachers, assessments, rubrics, papers, AI suggestions, teacher decisions, audit log, and the job queue itself.</td></tr>
+<tr><td>Handwriting service</td><td>Python FastAPI service</td><td>Runs our trained handwriting models. Only the worker calls it.</td></tr>
+<tr><td>AI grader</td><td>Google Gemini (external)</td><td>Reads the <em>typed text</em> of answers and judges it against the rubric. It also drafts assessments from the uploaded papers.</td></tr>
+<tr><td>Shared contracts</td><td><code>shared/</code> package (zod)</td><td>One definition of every data shape, used by both the API and the website so they cannot drift apart.</td></tr>
+</tbody></table></div>
+<pre>Browser (React) ──cookie──▶ Express API ──▶ MongoDB (data + job queue)
+                                                ▲
+                          Worker ── claims jobs ┘
+                            ├──▶ Handwriting service (Python, our models): scan ▶ lines of text
+                            └──▶ Gemini: typed text + rubric ▶ suggested marks with evidence</pre>
+<p><strong>Why a separate worker?</strong> Reading a 14-page paper on a laptop CPU takes many minutes. If the website waited for that, requests would time out. The API therefore saves the paper, adds a <em>job</em> to the queue and replies at once. The worker processes jobs one by one and records progress, so the progress bar is live and a crash or restart does not lose work.</p>
+</div></section>
+
+<section class="band" id="stack"><div class="wrap">
+<h2>3. Every technology used, and why</h2>
+<p>The project was required to be MERN (MongoDB, Express, React, Node.js). Python is used for one part only, the handwriting model, because training and running neural networks needs the Python machine-learning ecosystem.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Technology</th><th>Used for</th><th>Why this choice</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">Language and project structure</td></tr>
+<tr><td>TypeScript</td><td>All app code: website, API, worker</td><td>Catches type mistakes before running. One language end to end.</td></tr>
+<tr><td>npm workspaces</td><td><code>shared</code>, <code>server</code>, <code>client</code> in one repository</td><td>Shared code without publishing packages; one install, one test command.</td></tr>
+<tr><td>zod</td><td>Data contracts and validation</td><td>The same schema validates requests on the server, types the website, and validates AI output before it is saved.</td></tr>
+<tr><td>concurrently</td><td><code>npm run dev</code></td><td>Starts the database, handwriting service, API, worker and website with one command.</td></tr>
+<tr class="grp"><td colspan="3">Frontend (website)</td></tr>
+<tr><td>React 19</td><td>User interface</td><td>The R in MERN; component-based screens.</td></tr>
+<tr><td>Vite</td><td>Development server and build</td><td>Very fast reloads; standard for modern React.</td></tr>
+<tr><td>Tailwind CSS 4</td><td>Styling and design system</td><td>Consistent spacing, colours, light and dark mode without large CSS files.</td></tr>
+<tr><td>TanStack Query</td><td>Loading and caching server data</td><td>Handles loading states, refetching and progress polling cleanly.</td></tr>
+<tr><td>React Router</td><td>Pages and URLs</td><td>Standard routing for single-page React apps.</td></tr>
+<tr><td>react-pdf</td><td>Showing the original scan</td><td>PDF viewer with page navigation and zoom, needed for side-by-side review.</td></tr>
+<tr><td>lucide-react, Inter font</td><td>Icons and typography</td><td>Clean, consistent, open-source visual assets.</td></tr>
+<tr class="grp"><td colspan="3">Backend (API and worker)</td></tr>
+<tr><td>Node.js</td><td>Runs the API and worker</td><td>The N in MERN; same language as the website.</td></tr>
+<tr><td>Express 5</td><td>REST API</td><td>The E in MERN; simple, well known, easy to secure.</td></tr>
+<tr><td>Mongoose</td><td>Database models</td><td>Defines users, assessments, papers, evaluations, jobs and audit events with validation.</td></tr>
+<tr><td>multer</td><td>File uploads</td><td>Handles multipart uploads with size and count limits.</td></tr>
+<tr><td>pdf-lib</td><td>Checking uploaded PDFs</td><td>Opens a PDF to count pages and reject broken files before processing.</td></tr>
+<tr><td>bcryptjs</td><td>Password storage</td><td>Passwords are stored only as slow, salted hashes.</td></tr>
+<tr><td>jsonwebtoken + cookie-parser</td><td>Login sessions</td><td>Signed session token in an httpOnly cookie that page scripts cannot read.</td></tr>
+<tr><td>helmet, cors, express-rate-limit</td><td>Security</td><td>Security headers, allowed origins, and protection against password-guessing.</td></tr>
+<tr><td>pino</td><td>Logging</td><td>Fast structured logs, with passwords and cookies removed.</td></tr>
+<tr><td>@google/genai</td><td>Calling Gemini</td><td>Google's official SDK, wrapped behind our own <code>AiProvider</code> interface so the vendor can be swapped.</td></tr>
+<tr><td>tsx</td><td>Running TypeScript directly</td><td>No separate build step in development.</td></tr>
+<tr class="grp"><td colspan="3">Database and storage</td></tr>
+<tr><td>MongoDB</td><td>All data and the job queue</td><td>The M in MERN. The queue lives here too, so no Redis is needed.</td></tr>
+<tr><td>mongodb-memory-server</td><td>Development database and tests</td><td>Runs a real MongoDB on the laptop with no installation; tests get a fresh one each run.</td></tr>
+<tr><td>Private file storage</td><td>Original scans</td><td>A private folder locally, or GridFS inside MongoDB in production. Files are only served to the signed-in owner.</td></tr>
+<tr class="grp"><td colspan="3">Handwriting recognition (Python)</td></tr>
+<tr><td>PyTorch</td><td>Running and training neural networks</td><td>The standard deep-learning framework.</td></tr>
+<tr><td>Hugging Face Transformers</td><td>TrOCR models</td><td>Provides the pretrained TrOCR models we fine-tuned.</td></tr>
+<tr><td>TrOCR-small and TrOCR-base</td><td>Reading one line of handwriting</td><td>Transformer models designed for handwritten lines, small enough to run on a CPU.</td></tr>
+<tr><td>OpenCV, NumPy, Pillow</td><td>Image processing</td><td>Straightening pages, removing notebook lines, cutting out text lines.</td></tr>
+<tr><td>RapidOCR (ONNX Runtime)</td><td>Finding where text is on a page</td><td>A fast text detector that gives the line finder its starting points.</td></tr>
+<tr><td>PyMuPDF</td><td>PDF to page images</td><td>Fast, reliable rendering of uploaded PDFs.</td></tr>
+<tr><td>FastAPI + uvicorn</td><td>The handwriting service</td><td>A small, fast web API around the models.</td></tr>
+<tr><td>scikit-learn</td><td>Confidence calibration</td><td>Fits the model that turns raw scores into trustworthy confidence values.</td></tr>
+<tr><td>jiwer, rapidfuzz</td><td>Measuring accuracy</td><td>Standard character and word error rate calculations.</td></tr>
+<tr><td>pyarrow</td><td>Loading the GNHK dataset</td><td>The dataset is distributed as Parquet files.</td></tr>
+<tr><td>Google Colab (T4 GPU)</td><td>Training</td><td>No GPU on the laptop; training ran on Colab and the trained models run on CPU.</td></tr>
+<tr class="grp"><td colspan="3">AI grading</td></tr>
+<tr><td>Google Gemini (flash-lite, then flash)</td><td>Rubric grading and reading uploaded question papers</td><td>Strong at structured output, has free API access, and a fallback model is used when one is busy. It only sees text for grading, never the handwriting itself.</td></tr>
+<tr class="grp"><td colspan="3">Testing and deployment</td></tr>
+<tr><td>Vitest + Supertest</td><td>Server tests</td><td>Runs the real API against a test database with fake AI providers, using no quota.</td></tr>
+<tr><td>Vitest + Testing Library + jsdom</td><td>Website tests</td><td>Tests components the way a user would use them.</td></tr>
+<tr><td>pytest</td><td>Handwriting service tests</td><td>Tests segmentation, cleaning, the cascade and service behaviour.</td></tr>
+<tr><td>Docker + docker-compose</td><td>Deployment</td><td>Packages the database, web app, worker and handwriting service to run on any server.</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="reader"><div class="wrap">
+<h2>4. The handwriting model: the research part</h2>
+<p>The main research contribution is that <strong>we did not hand the handwriting to a general AI</strong>. We trained and evaluated our own handwriting recogniser (HTR, handwritten text recognition) on real handwriting, and measured it on writers it had never seen.</p>
+<div class="cols">
+<div class="card"><h3>How a page is read</h3><ol>
+<li>Render the PDF page and straighten it (deskew).</li>
+<li>Remove notebook rules and margin lines.</li>
+<li>Find each line of writing: a text detector gives seeds, and every ink stroke is assigned to its line.</li>
+<li><strong>TrOCR-small</strong> reads every line quickly.</li>
+<li>If its confidence is below 0.8, <strong>TrOCR-base</strong> (larger, slower) re-reads the line, and the more confident reading is kept. This is the <em>cascade</em>.</li>
+<li>Each line gets a box on the scan, its text, a calibrated confidence and the model that read it.</li>
+</ol></div>
+<div class="card"><h3>How it was trained</h3><ul>
+<li><strong>Data:</strong> GNHK (phone photos of English handwriting, CC BY 4.0), with 5,401 training lines.</li>
+<li><strong>Fine-tuning:</strong> the pretrained TrOCR models were trained further on a Colab T4 GPU.</li>
+<li><strong>Problem found:</strong> fine-tuning made the models <em>worse</em> on new writers (CVL), because they specialised to GNHK photos.</li>
+<li><strong>Fix:</strong> WiSE-FT, which mixes the weights of the pretrained and fine-tuned models (75% fine-tuned). It recovered most of the loss with no extra training.</li>
+<li><strong>Calibration:</strong> raw scores were overconfident (calibration error 0.217); after calibration it fell to 0.033.</li>
+</ul></div>
+</div>
+<h3>Measured results (lower is better)</h3>
+<div class="scroll"><table>
+<thead><tr><th>Model</th><th class="num">GNHK test CER</th><th class="num">CVL unseen writers CER</th></tr></thead>
+<tbody>
+<tr><td>TrOCR-small, pretrained only</td><td class="num">36.1%</td><td class="num">7.8%</td></tr>
+<tr><td>TrOCR-base, pretrained only</td><td class="num">31.8%</td><td class="num">6.6%</td></tr>
+<tr><td>Base, fine-tuned on GNHK</td><td class="num">13.2%</td><td class="num">11.0%</td></tr>
+<tr><td>WiSE base (α 0.75)</td><td class="num">12.1%</td><td class="num">7.9%</td></tr>
+<tr class="hi"><td>Deployed cascade (small → base)</td><td class="num">11.9%</td><td class="num">8.1%</td></tr>
+</tbody></table></div>
+<p class="soft">CER (character error rate) is the share of characters wrong. GNHK test: 1,906 lines. CVL test: 566 lines from 283 writers never used for training or choices. All choices were made on validation data only, and the test sets were used only to report.</p>
+<h3>Things we tried that did not work (also results)</h3>
+<ul>
+<li><strong>Beam search decoding:</strong> no better than greedy decoding, and 50% slower.</li>
+<li><strong>int8 compression:</strong> faster, but 10.7 points worse, so rejected.</li>
+<li><strong>Cleaning line images</strong> (evening out the background, boosting contrast): helped on hand-cut lines but made full pages significantly worse (16.8% → 17.7%), so it is switched off. Lesson: line-level gains must be checked on the real full-page pipeline.</li>
+</ul>
+</div></section>
+
+<section class="band" id="grading"><div class="wrap">
+<h2>5. How grading and review work</h2>
+<div class="cols">
+<div class="card"><h3>Creating an assessment</h3><p>The teacher uploads the question paper and answer key. Gemini returns a draft in a strict format, then our code checks it:</p><ul>
+<li>question numbers are normalised ("Q2(a)" becomes 2a);</li>
+<li>marks are never guessed; if neither document states them, the teacher fills them in;</li>
+<li>marking points that do not add up are flagged, never silently rescaled;</li>
+<li>missing answers are flagged, and splits the AI invented are labelled "suggested".</li>
+</ul><p>Nothing is saved until the teacher presses <strong>Create assessment</strong>.</p></div>
+<div class="card"><h3>Grading one answer</h3><ul>
+<li>Gemini sees the <em>typed text</em> of the answer, the question, the answer key and the rubric.</li>
+<li>For each rubric point it returns marks, a reason and a <strong>quote</strong> from the student.</li>
+<li>The server checks every quote really appears in the answer; invented quotes are marked unverified.</li>
+<li>Marks are kept within each point's range and half-mark steps.</li>
+<li>Grading runs twice, and disagreement between the runs is recorded.</li>
+<li>Blank answers get 0 without calling the AI. Unreadable answers get no suggestion.</li>
+</ul></div>
+<div class="card"><h3>Review routing</h3><p>Every answer gets a level, with plain-language reasons:</p><ul>
+<li><strong>Required:</strong> e.g. low reading confidence, writing seen but not read, unverified evidence, AI runs disagree.</li>
+<li><strong>Recommended:</strong> worth a look.</li>
+<li><strong>Routine:</strong> no warning signs; the teacher can bulk-approve these.</li>
+</ul><p>Even routine items need a teacher decision. The level only sets the order.</p></div>
+</div>
+<p><strong>Teacher authority in code, not just in words:</strong> a final mark can only be written by a signed-in teacher's approve, edit or reject action, and each one creates an audit record of who, what and when. A paper is "Finalized" only when every question has a teacher decision. The CSV export contains approved marks only.</p>
+</div></section>
+
+<section class="band" id="security"><div class="wrap">
+<h2>6. Security and privacy</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Risk</th><th>Protection</th></tr></thead>
+<tbody>
+<tr><td>Stolen passwords</td><td>bcrypt hashes only; rate-limited sign-in.</td></tr>
+<tr><td>Session theft</td><td>httpOnly, SameSite cookie that page scripts cannot read.</td></tr>
+<tr><td>Forged requests from other sites</td><td>Every change needs a custom header that other sites cannot send (CSRF guard).</td></tr>
+<tr><td>Seeing another teacher's papers</td><td>Every database query is filtered by owner; others' ids return "not found".</td></tr>
+<tr><td>Public access to scans</td><td>Files are never public; they stream only through a signed-in, owner-checked route.</td></tr>
+<tr><td>Malicious uploads</td><td>File type is checked from the file's content, not its name; size and page limits; duplicate check.</td></tr>
+<tr><td>Instructions hidden in student answers</td><td>Prompts tell the AI to treat student text as data. CSV export blocks spreadsheet formula injection.</td></tr>
+<tr><td>Leaked API keys</td><td>Keys live only in server environment files, which are never committed. Logs remove secrets.</td></tr>
+<tr><td>Student data sent to AI</td><td>Handwriting is read by our own model on our machine. Only answer text goes to Gemini; with a free key, use papers without names.</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="testing"><div class="wrap">
+<h2>7. Testing and evaluation</h2>
+<ul>
+<li><strong>Automated tests:</strong> 79 server tests, 53 website tests and 26 handwriting service tests, all passing.</li>
+<li><strong>Server tests</strong> run the real API against a test database with fake AI and a stub handwriting service. They cover sign-in, permissions, uploads, import, grading rules, review routing, decisions, audit and CSV export.</li>
+<li><strong>Model evaluation</strong> uses separate train, validation and test splits, an external dataset of unseen writers (CVL), bootstrap confidence intervals, and end-to-end tests on full pages.</li>
+<li><strong>Real use:</strong> full papers processed in the app (for example a 15-page assignment, read, graded and fully teacher-approved).</li>
+</ul>
+</div></section>
+
+<section class="band" id="limits"><div class="wrap">
+<h2>8. Honest limitations</h2>
+<ul>
+<li><strong>Our students' handwriting is not yet measured.</strong> 5,497 lines from three consenting contributors (W001 to W003) are loaded for checking, but none are verified yet, so there is no accuracy number on them. Many lines on real student pages are still misread, which is why answers are routed to review.</li>
+<li><strong>Speed:</strong> on a laptop CPU a notebook page takes about one minute or more, so a 15-page paper takes 15 to 30 minutes.</li>
+<li><strong>Grading accuracy vs a teacher</strong> has not been measured yet; it needs papers marked independently by a teacher.</li>
+<li><strong>Review thresholds</strong> are provisional and not yet calibrated against teacher decisions.</li>
+<li><strong>Not deployed online yet.</strong> It needs a host with about 4 GB of RAM for the handwriting service.</li>
+<li><strong>Diagrams and maths</strong> are not interpreted; they are flagged for the teacher.</li>
+</ul>
+<h3>Next steps</h3>
+<ol><li>Verify contributor lines and measure accuracy on real student handwriting.</li><li>Fine-tune on those verified lines (experiment E2).</li><li>Run a grading agreement study against teacher marks.</li><li>Deploy online.</li></ol>
+</div></section>
+
+<section class="band" id="explain"><div class="wrap">
+<h2>9. How to explain it to your professor</h2>
+<h3>Two-minute version</h3>
+<div class="card"><p id="pitch">GradeWise AI is a marking assistant for handwritten exams. The teacher uploads the question paper and answer key, and the AI drafts the rubric, which the teacher checks. Then the teacher uploads student answer sheets. Our own handwriting model, fine-tuned TrOCR running as a two-model cascade, converts each page to text with a confidence score for every line. Gemini then compares the text with the rubric and suggests marks with quoted evidence; our code verifies the quotes and checks mark limits. Anything uncertain is flagged for review. The teacher sees the original scan beside the suggestion and approves, edits or rejects every mark, and every decision is logged. The research part is the handwriting model: we fine-tuned it, found that fine-tuning hurt on unseen writers, fixed that with weight interpolation (WiSE-FT), calibrated its confidence, and measured it on 283 writers it had never seen. It is built on the MERN stack with TypeScript, with a small Python service for the model.</p>
+<button class="copy" type="button" id="copyPitch">Copy this text</button> <span id="copied" class="soft" aria-live="polite"></span></div>
+
+<h3>Questions your professor may ask</h3>
+<dl class="qa">
+<dt>Why not just send the scan to Gemini or ChatGPT?</dt>
+<dd>That would not be our work, would send student handwriting to a third party, and gives no measurable, controllable accuracy. We kept a Gemini reading mode only as a labelled baseline for comparison.</dd>
+<dt>What is novel here?</dt>
+<dd>The individual parts exist. Our contribution is evaluated, not claimed: a fine-tuned, calibrated HTR cascade measured on unseen writers, plus a pipeline that keeps reading errors and grading errors separate and routes uncertainty to the teacher. We do not claim the AI is more accurate than teachers.</dd>
+<dt>How do you stop the AI from making up marks?</dt>
+<dd>Structured output validated by a schema, quotes checked against the actual text, marks clamped to the rubric, two grading runs compared, and a teacher decision required for every mark.</dd>
+<dt>What happens if handwriting is unreadable?</dt>
+<dd>Lines below a confidence limit become <code>[illegible]</code>, writing that was seen but not read is flagged, and the answer goes to required review. Nothing is guessed silently.</dd>
+<dt>Why MongoDB for the job queue instead of Redis?</dt>
+<dd>At this scale MongoDB is enough. Jobs are claimed atomically with a renewable lease, so a crashed worker's job is picked up again, and one paper cannot be processed twice.</dd>
+<dt>What is CER?</dt>
+<dd>Character error rate: the number of character insertions, deletions and substitutions needed to turn the model's text into the correct text, divided by the length of the correct text.</dd>
+<dt>Why is it slow?</dt>
+<dd>The models run on a CPU without a GPU, and papers are read one at a time. With a GPU server it would be many times faster.</dd>
+</dl>
+</div></section>
+
+<section class="band" id="run"><div class="wrap">
+<h2>10. Running it</h2>
+<pre>cd C:\Users\jayde\FYP
+npm run dev</pre>
+<p>This starts the database, handwriting service, API, worker and website. Open <code>http://localhost:5173</code> and sign in. Tests: <code>npm test</code>, plus <code>cd htr; .venv\Scripts\python -m pytest -q tests</code>.</p>
+<p class="soft">Further detail in the repository: <code>docs/architecture.md</code>, <code>docs/api.md</code>, <code>docs/research/htr-experiments.md</code>, <code>docs/STATUS.md</code>.</p>
+</div></section>
+
+<script>{
+const b=document.getElementById('copyPitch'),m=document.getElementById('copied');
+b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById('pitch').textContent);m.textContent='Copied.'}catch(e){m.textContent='Copy blocked: select the text instead.'}});
+}</script>
+</body>
+</html>

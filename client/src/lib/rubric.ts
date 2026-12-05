@@ -1,5 +1,5 @@
 import { AssessmentInputSchema, sumMarks } from '@gradewise/shared';
-import type { Assessment, AssessmentImport, AssessmentInput } from '@gradewise/shared';
+import type { AnswerLanguage, Assessment, AssessmentImport, AssessmentInput } from '@gradewise/shared';
 
 let keyCounter = 0;
 const newKey = (): string => `k${++keyCounter}`;
@@ -26,6 +26,7 @@ export interface AssessmentDraft {
   title: string;
   subject: string;
   description: string;
+  answerLanguage: AnswerLanguage;
   questions: QuestionDraft[];
 }
 
@@ -55,7 +56,7 @@ export function emptyQuestion(existing: Pick<QuestionDraft, 'label'>[] = []): Qu
 }
 
 export function emptyDraft(): AssessmentDraft {
-  return { title: '', subject: '', description: '', questions: [emptyQuestion()] };
+  return { title: '', subject: '', description: '', answerLanguage: 'en', questions: [emptyQuestion()] };
 }
 
 export function draftFromAssessment(a: Assessment): AssessmentDraft {
@@ -63,6 +64,7 @@ export function draftFromAssessment(a: Assessment): AssessmentDraft {
     title: a.title,
     subject: a.subject,
     description: a.description,
+    answerLanguage: a.answerLanguage ?? 'en',
     questions: a.questions.map((q) => ({
       key: newKey(),
       id: q.id,
@@ -107,7 +109,7 @@ export function draftFromImport(imp: AssessmentImport): { draft: AssessmentDraft
     };
   });
   return {
-    draft: { title: imp.title, subject: imp.subject, description: '', questions: questions.length > 0 ? questions : [emptyQuestion()] },
+    draft: { title: imp.title, subject: imp.subject, description: '', answerLanguage: 'en', questions: questions.length > 0 ? questions : [emptyQuestion()] },
     notes,
   };
 }
@@ -181,6 +183,7 @@ function toInputCandidate(d: AssessmentDraft): unknown {
     title: d.title,
     subject: d.subject,
     description: d.description,
+    answerLanguage: d.answerLanguage,
     questions: d.questions.map((q) => ({
       ...(q.id ? { id: q.id } : {}),
       label: q.label,

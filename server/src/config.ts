@@ -52,6 +52,12 @@ const EnvSchema = z.object({
   /** Run a second independent transcription to measure read agreement. */
   SECOND_READ: bool(true),
   GRADING_QUESTIONS_PER_CALL: opt(z.coerce.number().int().min(1).max(20).default(6)),
+  /**
+   * Grading calls for one paper sent at the same time (question groups × runs). They still pass
+   * through the per-minute rate limiter, so this shortens a paper's grading without exceeding quota.
+   * 1 = one call after another (the old behaviour).
+   */
+  GRADING_CONCURRENCY: opt(z.coerce.number().int().min(1).max(12).default(6)),
 
   /**
    * Who reads the handwriting. "htr" = the project's own trained recogniser (htr-service);
@@ -124,6 +130,7 @@ export const config = {
     runs: env.GRADING_RUNS,
     secondRead: env.SECOND_READ,
     questionsPerCall: env.GRADING_QUESTIONS_PER_CALL,
+    concurrency: env.GRADING_CONCURRENCY,
   },
   htr: {
     engine: env.TRANSCRIPTION_ENGINE,

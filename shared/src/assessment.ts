@@ -29,11 +29,30 @@ export const QuestionInputSchema = z
   });
 export type QuestionInput = z.infer<typeof QuestionInputSchema>;
 
+/**
+ * The language students write their answers in. GradeWise's handwriting model reads English only:
+ * 'mixed' = English answers that may contain some Hindi/Marathi/Gujarati words (flagged for review);
+ * 'hi' | 'mr' | 'gu' = answers in that script, which the model cannot read, so every answer goes to the
+ * teacher (who can type the answer for AI grading) instead of being graded from a misreading.
+ */
+export const AnswerLanguageSchema = z.enum(['en', 'mixed', 'hi', 'mr', 'gu']);
+export type AnswerLanguage = z.infer<typeof AnswerLanguageSchema>;
+export const ANSWER_LANGUAGE_LABELS: Record<AnswerLanguage, string> = {
+  en: 'English',
+  mixed: 'English with some Hindi/Marathi/Gujarati words',
+  hi: 'Hindi (Devanagari)',
+  mr: 'Marathi (Devanagari)',
+  gu: 'Gujarati',
+};
+/** True when the handwriting model can read answers in this language (Latin script). */
+export const htrReadsLanguage = (l: AnswerLanguage | undefined): boolean => l === undefined || l === 'en' || l === 'mixed';
+
 export const AssessmentInputSchema = z
   .object({
     title: z.string().trim().min(3, 'Enter a title').max(160),
     subject: z.string().trim().max(120).optional().default(''),
     description: z.string().trim().max(2000).optional().default(''),
+    answerLanguage: AnswerLanguageSchema.optional().default('en'),
     questions: z.array(QuestionInputSchema).min(1, 'Add at least one question').max(60),
   })
   .refine(
@@ -81,6 +100,7 @@ export const AssessmentSchema = z.object({
   title: z.string(),
   subject: z.string(),
   description: z.string(),
+  answerLanguage: AnswerLanguageSchema,
   totalMarks: z.number(),
   questions: z.array(QuestionSchema),
   /** True once submissions exist: the rubric can no longer be edited. */

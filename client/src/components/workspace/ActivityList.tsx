@@ -1,4 +1,4 @@
-import { Ban, CircleCheck, Download, FilePlus2, FileX2, History, Pencil, RotateCw, Undo2, UserPen, FileText } from 'lucide-react';
+import { Ban, CircleCheck, Download, FilePlus2, FileX2, History, Pencil, PencilLine, RotateCw, Undo2, UserPen, FileText } from 'lucide-react';
 import type { AuditAction, AuditEvent } from '@gradewise/shared';
 import { AUDIT_ACTION_LABELS, formatDateTime, timeAgo } from '@/lib/format';
 
@@ -14,6 +14,7 @@ const ICONS: Record<AuditAction, typeof History> = {
   'evaluation.edited': Pencil,
   'evaluation.rejected': Ban,
   'evaluation.reopened': Undo2,
+  'evaluation.answer_corrected': PencilLine,
   'evaluation.bulk_approved': CircleCheck,
   'results.exported': Download,
 };

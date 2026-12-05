@@ -31,6 +31,8 @@ export interface StructuredResult<T> {
   data: T;
   provider: string;
   model: string;
+  /** Exact model build that served the request, when the provider reports it (Gemini: modelVersion). */
+  modelVersion?: string;
 }
 
 export interface AiProvider {

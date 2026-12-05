@@ -59,9 +59,11 @@ Then put HTTPS in front of port 4000, for example Caddy (`caddy reverse-proxy --
 | `TRANSCRIPTION_ENGINE=htr` | app | default | our model reads the handwriting |
 | `HTR_SERVICE_URL`, `HTR_SERVICE_TOKEN` | app + htr | yes | worker → htr-service |
 | `GEMINI_API_KEY` | app | optional | rubric grading of transcribed text; without it, answers go to manual marking |
+| `GRADING_CONCURRENCY` | app | default `6` | grading calls per paper sent together (still under `AI_REQUESTS_PER_MINUTE`); `1` = one after another |
 | `HTR_MODEL` | htr | default `/srv/models/current` | deployed (main) model folder |
 | `HTR_FAST_MODEL` | htr | default `/srv/models/small` | first-pass model of the cascade; `none` = single model |
 | `HTR_CASCADE_THRESHOLD` | htr | default `0.8` | lines whose first-pass calibrated confidence is below this are re-read by the main model |
+| `HTR_DETECTOR_GPU` | htr | default `0` | `1` = text detector on a CUDA GPU (install `onnxruntime-gpu`); with `HTR_HALF=1 HTR_BATCH_SIZE=16 HTR_SEGMENT_WORKERS=4` this is the GPU-host setup |
 | `HTR_ENHANCE` | htr | default `none` | experimental line-crop cleaning (E7). It made full pages worse, so leave it off; a mode needs its own `calibration-<mode>.json` |
 | `HTR_ILLEGIBLE_BELOW` | app | default `0.15` | lines below this confidence reach the grader as `[illegible]` |
 | `HTR_MIN_INK_COVERAGE` | app | default `0.85` | pages where less of the writing was placed in a read line are flagged for review |

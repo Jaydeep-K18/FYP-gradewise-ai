@@ -1,0 +1,69 @@
+{
+  "_about": "CONSTRUCTED test data, written by the developers for the multilingual grading check. Not student work. Each answer says the same thing in English, Hindi, Marathi and Gujarati (plus one Hindi-English code-mixed answer), so the marks should not depend on the language. 'intended' is the authors' intended mark for the content, not a teacher's mark.",
+  "questions": [
+    {
+      "key": "photo",
+      "label": "1",
+      "text": "What is photosynthesis?",
+      "maxMarks": 3,
+      "modelAnswer": "Photosynthesis is the process by which green plants use light energy to make glucose (food) from carbon dioxide and water, releasing oxygen.",
+      "gradingNotes": "",
+      "criteria": [
+        { "description": "Light (sunlight) is the energy source", "marks": 1 },
+        { "description": "Names the reactants: carbon dioxide and water", "marks": 1 },
+        { "description": "Names the products: glucose (food) and oxygen", "marks": 1 }
+      ]
+    },
+    {
+      "key": "newton",
+      "label": "2",
+      "text": "State Newton's first law of motion.",
+      "maxMarks": 2,
+      "modelAnswer": "An object remains at rest or in uniform motion in a straight line unless acted upon by an external (unbalanced) force.",
+      "gradingNotes": "",
+      "criteria": [
+        { "description": "A body stays at rest or keeps moving uniformly in a straight line", "marks": 1 },
+        { "description": "Unless an external (unbalanced) force acts on it", "marks": 1 }
+      ]
+    }
+  ],
+  "answers": [
+    { "question": "photo", "variant": "full", "intended": 3, "text": {
+      "en": "Photosynthesis is the process in which green plants use sunlight to make glucose from carbon dioxide and water. Oxygen is released.",
+      "hi": "प्रकाश संश्लेषण वह प्रक्रिया है जिसमें हरे पौधे सूर्य के प्रकाश का उपयोग करके कार्बन डाइऑक्साइड और पानी से ग्लूकोज बनाते हैं। इसमें ऑक्सीजन निकलती है।",
+      "mr": "प्रकाशसंश्लेषण ही अशी प्रक्रिया आहे ज्यात हिरव्या वनस्पती सूर्यप्रकाशाचा वापर करून कार्बन डायऑक्साइड आणि पाण्यापासून ग्लुकोज तयार करतात. यात ऑक्सिजन बाहेर पडतो.",
+      "gu": "પ્રકાશસંશ્લેષણ એ એવી પ્રક્રિયા છે જેમાં લીલી વનસ્પતિઓ સૂર્યપ્રકાશનો ઉપયોગ કરીને કાર્બન ડાયોક્સાઇડ અને પાણીમાંથી ગ્લુકોઝ બનાવે છે. તેમાં ઓક્સિજન મુક્ત થાય છે.",
+      "mixed": "Photosynthesis में green plants sunlight use करके carbon dioxide और water से glucose बनाते हैं, और oxygen निकलती है।"
+    } },
+    { "question": "photo", "variant": "partial", "intended": 2, "text": {
+      "en": "Plants take in carbon dioxide and water and use sunlight.",
+      "hi": "पौधे कार्बन डाइऑक्साइड और पानी लेते हैं और सूर्य के प्रकाश का उपयोग करते हैं।",
+      "mr": "वनस्पती कार्बन डायऑक्साइड आणि पाणी घेतात आणि सूर्यप्रकाशाचा वापर करतात.",
+      "gu": "વનસ્પતિઓ કાર્બન ડાયોક્સાઇડ અને પાણી લે છે અને સૂર્યપ્રકાશનો ઉપયોગ કરે છે."
+    } },
+    { "question": "photo", "variant": "wrong", "intended": 0, "text": {
+      "en": "Photosynthesis is how plants breathe at night by taking in oxygen.",
+      "hi": "प्रकाश संश्लेषण वह है जिसमें पौधे रात में ऑक्सीजन लेकर साँस लेते हैं।",
+      "mr": "प्रकाशसंश्लेषण म्हणजे वनस्पती रात्री ऑक्सिजन घेऊन श्वास घेतात.",
+      "gu": "પ્રકાશસંશ્લેષણ એટલે વનસ્પતિઓ રાત્રે ઓક્સિજન લઈને શ્વાસ લે છે."
+    } },
+    { "question": "newton", "variant": "full", "intended": 2, "text": {
+      "en": "An object stays at rest or keeps moving in a straight line at constant speed unless an external force acts on it.",
+      "hi": "कोई वस्तु तब तक विराम अवस्था में या एकसमान गति से सीधी रेखा में चलती रहती है जब तक उस पर कोई बाहरी बल न लगाया जाए।",
+      "mr": "एखादी वस्तू तिच्यावर बाह्य बल लावले जात नाही तोपर्यंत स्थिर राहते किंवा एकसमान वेगाने सरळ रेषेत गतिमान राहते.",
+      "gu": "કોઈ વસ્તુ પર બાહ્ય બળ ન લાગે ત્યાં સુધી તે સ્થિર રહે છે અથવા એકસરખી ઝડપે સીધી રેખામાં ગતિ કરતી રહે છે."
+    } },
+    { "question": "newton", "variant": "partial", "intended": 1, "text": {
+      "en": "An object at rest stays at rest and a moving object keeps moving.",
+      "hi": "स्थिर वस्तु स्थिर रहती है और चलती हुई वस्तु चलती रहती है।",
+      "mr": "स्थिर वस्तू स्थिरच राहते आणि गतिमान वस्तू गतिमान राहते.",
+      "gu": "સ્થિર વસ્તુ સ્થિર રહે છે અને ગતિ કરતી વસ્તુ ગતિ કરતી રહે છે."
+    } },
+    { "question": "newton", "variant": "wrong", "intended": 0, "text": {
+      "en": "Force is equal to mass multiplied by acceleration.",
+      "hi": "बल द्रव्यमान और त्वरण के गुणनफल के बराबर होता है।",
+      "mr": "बल हे वस्तुमान आणि त्वरण यांच्या गुणाकाराइतके असते.",
+      "gu": "બળ એ દળ અને પ્રવેગના ગુણાકાર જેટલું હોય છે."
+    } }
+  ]
+}

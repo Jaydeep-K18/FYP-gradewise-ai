@@ -2,6 +2,17 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "db",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "db",
+        "-w",
+        "server"
+      ],
+      "port": 27027
+    },
+    {
       "name": "api",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
@@ -11,6 +22,17 @@
         "server"
       ],
       "port": 4000
+    },
+    {
+      "name": "worker",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start:worker",
+        "-w",
+        "server"
+      ],
+      "port": 4199
     },
     {
       "name": "web",

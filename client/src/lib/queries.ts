@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type {
+  AnswerTextInput,
   AssessmentInput,
   AssessmentListResponse,
   AssessmentResponse,
@@ -256,6 +257,22 @@ export function useDecideEvaluation() {
       api.post<EvaluationResponse>(`/evaluations/${id}/decision`, input),
     onSuccess: (res) => {
       applyEvaluationResponse(qc, res);
+      void qc.invalidateQueries({ queryKey: qk.history(res.evaluation.id) });
+      return refreshAfterChange(qc, res.evaluation.assessmentId);
+    },
+  });
+}
+
+/** The teacher types or corrects an answer's text; the server re-grades that one question. */
+export function useCorrectAnswerText() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: AnswerTextInput }) =>
+      api.put<EvaluationResponse>(`/evaluations/${id}/answer-text`, input),
+    onSuccess: (res) => {
+      applyEvaluationResponse(qc, res);
+      // The stored reading of the paper changed too.
+      void qc.invalidateQueries({ queryKey: qk.submission(res.submission.id) });
       void qc.invalidateQueries({ queryKey: qk.history(res.evaluation.id) });
       return refreshAfterChange(qc, res.evaluation.assessmentId);
     },

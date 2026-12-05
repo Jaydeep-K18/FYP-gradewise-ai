@@ -108,6 +108,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'evaluation.edited': 'Marks edited',
   'evaluation.rejected': 'Suggestion rejected',
   'evaluation.reopened': 'Decision reopened',
+  'evaluation.answer_corrected': 'Answer text corrected',
   'evaluation.bulk_approved': 'Routine suggestions approved in bulk',
   'results.exported': 'Results exported',
 };

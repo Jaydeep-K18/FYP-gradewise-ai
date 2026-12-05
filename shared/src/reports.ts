@@ -29,6 +29,19 @@ export const ProgressResponseSchema = z.object({
     online: z.boolean(),
     lastSeenAt: zIsoDate.nullable(),
   }),
+  /** Papers the handwriting recogniser is reading now, page by page (HTR path; absent from older servers). */
+  reading: z
+    .array(
+      z.object({
+        submissionId: zObjectId,
+        studentName: z.string(),
+        pagesRead: z.number(),
+        pages: z.number(),
+        /** True while the paper waits for the recogniser to finish another paper. */
+        waiting: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type ProgressResponse = z.infer<typeof ProgressResponseSchema>;
 
@@ -128,6 +141,7 @@ export const AuditActionSchema = z.enum([
   'evaluation.edited',
   'evaluation.rejected',
   'evaluation.reopened',
+  'evaluation.answer_corrected',
   'evaluation.bulk_approved',
   'results.exported',
 ]);

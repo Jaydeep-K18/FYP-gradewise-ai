@@ -1,12 +1,13 @@
-import { DecisionInputSchema, PROCESSING_STATUSES, SubmissionUpdateSchema } from '@gradewise/shared';
+import { AnswerTextInputSchema, DecisionInputSchema, PROCESSING_STATUSES, SubmissionUpdateSchema } from '@gradewise/shared';
 import { type Request, Router } from 'express';
 import { enqueueSubmission } from '../../jobs/queue';
+import { correctAnswerText } from '../../pipeline/correct';
 import { Assessment, type AssessmentDoc, AuditEvent, Evaluation, type EvaluationDoc, Submission, type SubmissionDoc } from '../../models';
 import { applyDecision, audit, deleteSubmissionCascade, refreshSubmissionStatus, studentLabelOf } from '../../services/domain';
 import { buildReviewQueue } from '../../services/reports';
 import { emptyStats, statsForAssessments, submissionDTOs, toAssessmentSummary, toAuditDTO, toEvaluationDTO } from '../../services/serialize';
 import { getStorage } from '../../storage';
-import { conflict, me, notFound, oid, parse } from '../errors';
+import { badRequest, conflict, me, notFound, oid, parse } from '../errors';
 
 /* ============================================================ submissions */
 
@@ -67,6 +68,13 @@ submissionsRouter.post('/:id/reprocess', async (req, res) => {
     throw conflict('Some questions on this paper already have your decision. Reopen them before re-running the AI.');
   }
   const retryAfterFailure = submission.status === 'failed';
+  // A manual re-run reads the scan again, which would throw away answer text the teacher typed in.
+  const typed = (submission.extraction?.answers ?? []).filter((a) => a.corrected).length;
+  if (!retryAfterFailure && typed > 0) {
+    throw conflict(
+      `You typed the text of ${typed} answer${typed === 1 ? '' : 's'} on this paper. Re-running the AI would read the scan again and replace ${typed === 1 ? 'it' : 'them'}, so it is not allowed.`,
+    );
+  }
   await Evaluation.deleteMany({ submission: submission._id, 'decision.status': 'pending' });
   // After a failure keep a completed extraction (saves a re-read); a manual re-run starts from the scan again.
   submission.set({ attempts: 0, error: null, processedAt: null, processingMs: null, ...(retryAfterFailure ? {} : { extraction: null }) });
@@ -129,6 +137,38 @@ evaluationsRouter.post('/:id/decision', async (req, res) => {
   const question = assessment?.questions.find((q) => String(q._id) === String(evaluation.questionId));
   if (!submission || !question) throw notFound('Evaluation');
   await applyDecision(evaluation, question, input, user, studentLabelOf(submission));
+  res.json(await evaluationResponse(evaluation));
+});
+
+/**
+ * The teacher types or corrects an answer's text; the AI then suggests marks for that text. Only while
+ * the question has no decision, so a recorded mark never silently rests on different text.
+ */
+evaluationsRouter.put('/:id/answer-text', async (req, res) => {
+  const user = me(req);
+  const evaluation = await ownEvaluation(req);
+  const input = parse(AnswerTextInputSchema, req.body);
+  const text = input.text.replace(/\s+$/u, '');
+  if (!text.trim()) throw badRequest('Type the answer text. If the student left this question blank, record 0 marks with Edit marks instead.');
+  if (evaluation.decision.status !== 'pending') throw conflict('This question already has your decision. Reopen it before changing the answer text.');
+  const [submission, assessment] = await Promise.all([Submission.findById(evaluation.submission), Assessment.findById(evaluation.assessment)]);
+  const question = assessment?.questions.find((q) => String(q._id) === String(evaluation.questionId));
+  if (!submission || !assessment || !question) throw notFound('Evaluation');
+  if ((PROCESSING_STATUSES as string[]).includes(submission.status)) throw conflict('This paper is being processed. Wait until it has finished.');
+  if (!submission.extraction) throw conflict('This paper has not been read yet.');
+  const { before } = await correctAnswerText({ submission, assessment, evaluation, question, text, actor: user });
+  await audit({
+    action: 'evaluation.answer_corrected',
+    actor: user,
+    assessment: assessment._id,
+    submission: submission._id,
+    evaluation: evaluation._id,
+    summary: `Q${evaluation.questionLabel}: ${before.found ? 'corrected' : 'typed in'} the answer text of ${studentLabelOf(submission)}; the AI suggested ${
+      evaluation.ai.status === 'ok' ? `${evaluation.ai.suggestedMarks} marks` : 'no marks'
+    }`,
+    before: { text: before.found ? before.text : null, engine: before.recognition?.engine ?? null },
+    after: { text, suggestedMarks: evaluation.ai.suggestedMarks },
+  });
   res.json(await evaluationResponse(evaluation));
 });
 

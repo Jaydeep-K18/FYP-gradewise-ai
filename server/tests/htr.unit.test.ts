@@ -1,6 +1,6 @@
 import type { ExtractedAnswer } from '@gradewise/shared';
 import { describe, expect, it } from 'vitest';
-import { associate, isPageFurniture, labelKey, matchLabel, type PagedLine } from '../src/pipeline/htr';
+import { associate, clearBest, contentTokens, findQuestionAnchors, isPageFurniture, labelKey, matchLabel, numberHints, type PagedLine } from '../src/pipeline/htr';
 import { routeReview, type RoutingInput } from '../src/pipeline/routing';
 import { levenshtein } from '../src/services/htrDataset';
 
@@ -102,6 +102,96 @@ describe('associate', () => {
   });
 });
 
+// Six questions from the real signal-processing assignment (labels as on the paper). The lines below are
+// the recogniser's actual readings of two students' papers, where question numbers were misread.
+const PAPER = [
+  { label: '1', text: 'Explain the role of signal processing in a modern communication system. Discuss how processing is required at the transmitter and receiver.' },
+  { label: '2', text: 'Explain the importance of sampling and quantization in the conversion of real-world signals into digital signals for communication applications.' },
+  { label: '9', text: 'A speech recording obtained in a crowded environment contains background sounds that make the speaker difficult to understand. Suggest suitable noise-reduction techniques and explain why they would be useful.' },
+  { label: '13', text: 'Case Study: An ECG monitoring device is used while a patient is moving. The recorded waveform contains unwanted fluctuations that make analysis difficult. Identify the likely source of the disturbance and suggest a suitable processing approach.' },
+  { label: '17', text: 'A recorded speech signal contains unwanted background noise. Explain how noise reduction and filtering can improve the quality of the signal. Mention suitable types of filters.' },
+  { label: '18', text: 'A satellite image is used to monitor agricultural land. Explain how image processing can help identify useful information from the image, such as crop areas or changes in land condition.' },
+];
+const startOf = (r: ReturnType<typeof associate>, q: number) => r.answers[q]!.lines[0]?.text;
+
+describe('locating answers whose question number was not read', () => {
+  it('finds an answer from the question text the student copied out ("Q1" read as "all")', () => {
+    const r = associate(PAPER, [
+      line('Asha Rao Application of signal k manage'),
+      line('all explain the role of signal processing in modern'),
+      line('communication system. Discuss how processing'),
+      line('is required at the transmitter and receiver.'),
+      line('signal processing is the process of analyzing'),
+    ]);
+    expect(startOf(r, 0)).toBe('all explain the role of signal processing in modern');
+    expect(r.answers[0]!.labelMatch).toBe('inferred');
+    expect(r.answers[0]!.located).toEqual({ method: 'question_copy', numberRead: null });
+    expect(r.unassigned.map((l) => l.text)).toEqual(['Asha Rao Application of signal k manage']);
+  });
+
+  it('uses a heading worded like the question, in any order, only for the next question still to be found', () => {
+    const lines = [
+      line('Q1 Explain the role of signal processing'),
+      line('Noise reduction further improves the quality'), // in Q1's answer: words of Q17, but Q17 is not next
+      line('2 Importance of samplely & quantum'),
+      line('Sampling measures the amplitude'),
+    ];
+    const r = associate(PAPER, lines);
+    expect(r.answers[0]!.texts).toContain('Noise reduction further improves the quality');
+    expect(r.answers[4]!.lines).toEqual([]);
+    expect(startOf(r, 1)).toBe('2 Importance of samplely & quantum');
+    expect(r.answers[1]!.located?.method).toBe('question_heading');
+  });
+
+  it('never guesses between two questions that fit a line equally well', () => {
+    // Q9 and Q17 are both about removing background noise from speech.
+    const anchors = findQuestionAnchors(PAPER, [line('background noise reduction in speech')]);
+    expect(anchors[0]!.map((a) => a.question).sort()).toEqual([2, 4]);
+    expect(clearBest(anchors[0]!)).toBeNull();
+    // ...but a question that is already answered does not make the line ambiguous.
+    expect(clearBest(anchors[0]!, (q) => q === 4)?.question).toBe(4);
+  });
+
+  it('reads a partly read number ("913.") as the next question when the line shares its wording', () => {
+    const r = associate(PAPER, [line('Q9 crowded speech'), line('filtering removes noise'), line('913. EAG Signal During Patient movement'), line('motion artifact')]);
+    expect(startOf(r, 3)).toBe('913. EAG Signal During Patient movement');
+    expect(r.answers[3]!.located).toEqual({ method: 'question_number', numberRead: null });
+    expect(numberHints('913. EAG')).toContain(13);
+    expect(numberHints('2 Band pass filtering')).toEqual([]); // a list item, not a misread marker
+  });
+
+  it('overrules a written number that the copied question contradicts, and says what was read', () => {
+    const r = associate(PAPER, [
+      line('Q17 Noise reduction and filtering in speech'),
+      line('a low pass filter removes hiss'),
+      line('Q13! Image Processing for Agricultural satellite image.'),
+      line('crop areas can be identified'),
+    ]);
+    expect(startOf(r, 5)).toBe('Q13! Image Processing for Agricultural satellite image.');
+    expect(r.answers[5]!.located?.numberRead).toBe('13');
+    expect(r.answers[3]!.lines).toEqual([]);
+  });
+
+  it('ignores a misread number far out of order so the real copied question keeps its answer', () => {
+    const r = associate(PAPER, [
+      line('all explain the role of social processing in modern'),
+      line('communication system. Discuss halo processing'),
+      line('Q13 ECG patient moving'),
+      line('motion artifacts'),
+      line('Q1$p. Image enhomemof Restoration, &'),
+      line('Q17 noise reduction filtering'),
+    ]);
+    expect(startOf(r, 0)).toBe('all explain the role of social processing in modern');
+    expect(r.answers[3]!.texts).toContain('Q1$p. Image enhomemof Restoration, &');
+  });
+
+  it('keeps marker-only behaviour when questions have no text', () => {
+    const r = associate(qs('1', '2'), [line('all explain the role of signal processing'), line('Q2 answer')]);
+    expect(r.answers[0]!.lines).toEqual([]);
+    expect(contentTokens('Q13! Image-processing, 2fmax')).toEqual(['image', 'processing']);
+  });
+});
+
 describe('page furniture', () => {
   const at = (text: string, y0: number, y1: number) => ({ text, box: [y0, 50, y1, 900] as [number, number, number, number] });
   it('drops notebook headers and edge page numbers but keeps answer text', () => {
@@ -152,6 +242,58 @@ describe('routing with HTR confidence', () => {
     expect(reason?.message).toContain('not calibrated');
     expect(r.signals.lowConfidenceLines).toBe(1);
     expect(r.reasons.some((x) => x.code === 'EXTRACTION_PARTLY_LEGIBLE')).toBe(false);
+  });
+
+  it('says how an answer without a readable question number was found', () => {
+    const copy = routeReview(base({ labelMatch: 'inferred', located: { method: 'question_copy', numberRead: null } }));
+    const reason = copy.reasons.find((x) => x.code === 'QUESTION_MATCH_INFERRED');
+    expect(reason?.level).toBe('recommended');
+    expect(reason?.message).toContain('copied out');
+    const overruled = routeReview(base({ labelMatch: 'inferred', located: { method: 'question_heading', numberRead: '13' } }));
+    expect(overruled.level).toBe('required');
+    expect(overruled.reasons.find((x) => x.code === 'QUESTION_MATCH_INFERRED')?.message).toContain('"13"');
+  });
+
+  it('requires review when awarded marks rest on a line the recogniser was unsure about', () => {
+    const answerLines = [
+      { page: 1, box: [0, 0, 1, 1] as [number, number, number, number], text: 'photosynthesis makes glucose', confidence: 0.9, lowConfidence: false },
+      { page: 2, box: [0, 0, 1, 1] as [number, number, number, number], text: 'using light energy from the sun', confidence: 0.4, lowConfidence: true },
+    ];
+    const crit = (id: string, quote: string, marks = 1) => ({
+      criterionId: id,
+      verdict: 'met' as const,
+      awardedMarks: marks,
+      maxMarks: 1,
+      evidence: [{ quote, verified: true, similarity: 1 }],
+      explanation: '',
+    });
+    const r = routeReview({
+      ...base({ legibility: 'partly_legible', recognition: rec(1), lines: answerLines }),
+      criteria: [crit('a'.repeat(24), 'photosynthesis makes glucose'), crit('b'.repeat(24), 'using light energy from the sun')],
+      runMarks: [2, 2],
+    });
+    const flagged = r.reasons.filter((x) => x.code === 'EVIDENCE_ON_UNCERTAIN_READING');
+    expect(flagged.map((x) => x.criterionId)).toEqual(['b'.repeat(24)]);
+    expect(flagged[0]!.message).toContain('page 2');
+    expect(r.level).toBe('required');
+  });
+
+  it('never leaves an answer with a doubtful line as routine, even when grading runs agree', () => {
+    const answerLines = [
+      { page: 1, box: [0, 0, 1, 1] as [number, number, number, number], text: 'photosynthesis makes glucose', confidence: 0.9, lowConfidence: false },
+      // 1 doubtful line in 5: under the share that alone makes review required.
+      ...['plants need water', 'and carbon dioxide', 'chlorophyll is green'].map((text) => ({ page: 1, box: [0, 0, 1, 1] as [number, number, number, number], text, confidence: 0.9, lowConfidence: false })),
+      { page: 1, box: [0, 0, 1, 1] as [number, number, number, number], text: 'in the leaves', confidence: 0.4, lowConfidence: true },
+    ];
+    const r = routeReview({
+      ...base({ legibility: 'partly_legible', recognition: rec(1), lines: answerLines }),
+      criteria: [
+        { criterionId: 'a'.repeat(24), verdict: 'met', awardedMarks: 1, maxMarks: 1, evidence: [{ quote: 'photosynthesis makes glucose', verified: true, similarity: 1 }], explanation: '' },
+      ],
+      runMarks: [1, 1],
+    });
+    expect(r.level).toBe('recommended');
+    expect(r.reasons.some((x) => x.code === 'EVIDENCE_ON_UNCERTAIN_READING')).toBe(false);
   });
 
   it('requires review when many lines are uncertain', () => {

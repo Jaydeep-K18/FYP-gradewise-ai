@@ -11,7 +11,7 @@ import { type AiImport, cleanLabel, normaliseImport, stripLabelAndMarks } from '
 /**
  * Creating an assessment from a question paper and an answer key. The AI only proposes a draft;
  * these tests check that the code turns every problem in that draft into a visible issue, never
- * fixes marks silently, and that the route sends both documents and saves nothing.
+ * fixes marks silently, and that the route sends the documents it was given and saves nothing.
  */
 
 const q = (over: Partial<AiImport['questions'][number]> = {}): AiImport['questions'][number] => ({
@@ -164,11 +164,24 @@ describe('POST /api/assessments/import', () => {
     expect((await agent.get('/api/assessments')).body.assessments).toHaveLength(0);
   });
 
-  it('needs both documents, and two different ones', async () => {
+  it('reads the questions from the answer key alone when there is no question paper', async () => {
+    const agent = request.agent(app);
+    await agent.post('/api/auth/login').set(H).send({ email: 'import@example.test', password: 'correct-horse-9' });
+    const res = await agent.post('/api/assessments/import').set(H).attach('answerKey', await pdf('Q1 Define photosynthesis. Ans: ...'), 'key.pdf');
+    expect(res.status).toBe(200);
+    const sent = reader.requests.at(-1)!;
+    expect(sent.parts.filter((p) => p.type === 'file').map((p) => (p as { name: string }).name)).toEqual(['key.pdf']);
+    expect(JSON.stringify(sent.parts)).toMatch(/Only the answer key was provided/);
+    expect((await agent.get('/api/assessments')).body.assessments).toHaveLength(0);
+  });
+
+  it('needs the answer key, and a question paper that is a different file', async () => {
     const agent = request.agent(app);
     await agent.post('/api/auth/login').set(H).send({ email: 'import@example.test', password: 'correct-horse-9' });
     const one = await pdf('Q1');
-    expect((await agent.post('/api/assessments/import').set(H).attach('questionPaper', one, 'paper.pdf')).status).toBe(400);
+    const noKey = await agent.post('/api/assessments/import').set(H).attach('questionPaper', one, 'paper.pdf');
+    expect(noKey.status).toBe(400);
+    expect(JSON.stringify(noKey.body)).toMatch(/answer key/);
     const same = await agent.post('/api/assessments/import').set(H).attach('questionPaper', one, 'a.pdf').attach('answerKey', one, 'b.pdf');
     expect(same.status).toBe(400);
     expect(same.body.error?.message ?? same.body.message).toMatch(/same file/);

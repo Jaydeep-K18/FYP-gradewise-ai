@@ -38,10 +38,14 @@ export const ReviewReasonCodeSchema = z.enum([
   'EXTRACTION_PARTLY_LEGIBLE',
   'EXTRACTION_READS_DISAGREE',
   'LOW_RECOGNITION_CONFIDENCE',
+  /** HTR: marks were awarded on evidence from a line the recogniser was unsure about. */
+  'EVIDENCE_ON_UNCERTAIN_READING',
   'ANSWER_NOT_FOUND',
   'QUESTION_MATCH_INFERRED',
   'PAGE_QUALITY_POOR',
   'WRITING_NOT_READ',
+  /** Answers are (or may be) in a script the handwriting model cannot read. */
+  'SCRIPT_NOT_SUPPORTED',
   // grading stage
   'EVIDENCE_NOT_IN_ANSWER',
   'EVIDENCE_MISSING',
@@ -101,6 +105,13 @@ export const AiSuggestionSchema = z.object({
   selfReportedConfidence: z.enum(['high', 'medium', 'low']).nullable(),
   /** Total marks suggested by each independent grading run. */
   runMarks: z.array(z.number()),
+  /**
+   * How each grading run was made, so a result can be reproduced: the model asked for, the exact build
+   * that answered (when the provider reports it) and the sampling temperature. Absent on older evaluations.
+   */
+  runs: z
+    .array(z.object({ model: z.string(), modelVersion: z.string().nullable(), temperature: z.number(), ok: z.boolean() }))
+    .optional(),
   error: z.string().nullable(),
   generatedAt: zIsoDate,
 });
@@ -162,6 +173,17 @@ export const DecisionInputSchema = z
     path: ['finalMarks'],
   });
 export type DecisionInput = z.infer<typeof DecisionInputSchema>;
+
+/**
+ * PUT /api/evaluations/:id/answer-text
+ * The teacher types or corrects the transcription of one answer; the AI then suggests marks again from
+ * that text. Allowed only while the question has no teacher decision. Empty text records that the
+ * student wrote nothing for this question.
+ */
+export const AnswerTextInputSchema = z.object({
+  text: z.string().max(8000, 'Keep the answer under 8000 characters'),
+});
+export type AnswerTextInput = z.infer<typeof AnswerTextInputSchema>;
 
 export const EvaluationResponseSchema = z.object({
   evaluation: EvaluationSchema,
@@ -229,10 +251,12 @@ export const REVIEW_REASON_LABELS: Record<ReviewReasonCode, string> = {
   EXTRACTION_PARTLY_LEGIBLE: 'Handwriting partly unreadable',
   EXTRACTION_READS_DISAGREE: 'Two readings of the handwriting differ',
   LOW_RECOGNITION_CONFIDENCE: 'Handwriting recogniser unsure of some lines',
+  EVIDENCE_ON_UNCERTAIN_READING: 'Marks rely on an uncertain reading',
   ANSWER_NOT_FOUND: 'No answer found',
-  QUESTION_MATCH_INFERRED: 'Question number not written',
+  QUESTION_MATCH_INFERRED: 'Question number not read',
   PAGE_QUALITY_POOR: 'Poor scan quality',
   WRITING_NOT_READ: 'Some writing on the page was not read',
+  SCRIPT_NOT_SUPPORTED: 'Language not readable by the handwriting model',
   EVIDENCE_NOT_IN_ANSWER: 'Quoted evidence not found in answer',
   EVIDENCE_MISSING: 'Marks awarded without evidence',
   GRADING_RUNS_DISAGREE: 'Repeated grading gave different marks',
