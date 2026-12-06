@@ -1,0 +1,402 @@
+\chapter{Implementation}
+\label{ch:implementation}
+
+This chapter describes how the design of \cref{ch:architecture} was built: the environment (\cref{sec:env}), the modules, including exactly how JSON Web Tokens (\cref{sec:impl-auth}) and MongoDB (\cref{sec:impl-mongo}) are used, the main algorithms (\cref{sec:algorithms}) and the datasets (\cref{sec:datasets}). Code listings are shortened copies of the repository code.
+
+%% ===========================================================================
+\section{Development Environment}
+\label{sec:env}
+
+\textbf{Hardware.}
+\begin{itemize}
+  \item \textbf{Laptop:} AMD Ryzen 7 5700U (8 cores), 15 GB RAM, no CUDA GPU, Windows 11. Used for all development, every application run, all CPU evaluations and the demonstration. The recogniser runs on this CPU in the deployed system.
+  \item \textbf{Google Colab, NVIDIA T4 GPU (free tier):} used only to fine-tune the recognisers and for one speed check. Only public datasets were uploaded; no student paper was sent to Colab.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Main software, versions and the reason each part is used.}
+\label{tab:software}
+\begin{tabularx}{\textwidth}{@{}P{3.0cm}P{5.0cm}L@{}}
+\toprule
+\textbf{Layer} & \textbf{Software (version)} & \textbf{Why it is used} \\
+\midrule
+Runtime & Node.js 26.13, TypeScript 7.0, npm workspaces & One language for API, worker and client; one repository \\
+API & Express 5.3; helmet 8; express-rate-limit 8; multer 2; pdf-lib; pino & REST API; security headers; sign-in rate limits; multipart uploads; PDF page checks; structured logs without secrets \\
+Authentication & jsonwebtoken 9; bcryptjs 3 & Signed session tokens (\cref{sec:impl-auth}); password hashing in pure JavaScript \\
+Database & MongoDB Atlas M0 (MongoDB 8.0); Mongoose 9.12; mongodb-memory-server 11 & Application data and job queue; schemas and indexes; a real MongoDB for development and tests without installation \\
+Contracts & zod 4.6 & One schema per request, response and AI output, shared by API and client \\
+Client & React 19.3, Vite 8, Tailwind CSS 4, TanStack Query 5, React Router 7, react-pdf 11 & Teacher application; cached server data and progress polling; scan viewer with page navigation and zoom \\
+Handwriting service & Python 3.12, FastAPI 0.121, PyTorch 2.9.1 (CPU), Transformers 5.23, RapidOCR 1.4.4 (ONNX Runtime 1.31), PyMuPDF 1.28, OpenCV & TrOCR models; text detector on a CPU without PaddlePaddle; PDF rendering; deskew, rule removal, ink components \\
+AI grading & \code{@google/genai} 3.3; \code{gemini-3.5-flash-lite}, then \code{gemini-3.8-flash} & Rubric grading of text; reading the teacher's question paper and answer key \\
+Testing & Vitest 5, Testing Library 16, jsdom; pytest & Server, client and handwriting-service tests \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+No message broker, cache server or microservice was added. A Dockerfile and \code{docker-compose.yml} are included but were not used for a public deployment. \code{npm run dev} starts all five processes (embedded database, handwriting service, API, worker, client); \code{npm run dev:atlas} does the same against MongoDB Atlas.
+
+%% ===========================================================================
+\section{System Components and Modules}
+\label{sec:modules}
+
+\subsection{Repository structure and shared contracts}
+\begin{table}[htbp]
+\centering
+\caption{Repository structure.}
+\label{tab:repo}
+\begin{tabularx}{\textwidth}{@{}P{4.1cm}L@{}}
+\toprule
+\textbf{Folder} & \textbf{Contents} \\
+\midrule
+\code{shared/} & zod schemas and types for every API contract, review reason and audit action \\
+\code{server/src/http/} & Express app, routes, authentication, CSRF guard, error handler \\
+\code{server/src/pipeline/} & Recogniser client and answer location (\code{htr.ts}), grading (\code{grade.ts}), quote matching (\code{text.ts}), routing (\code{routing.ts}), text correction, stage runner (\code{process.ts}) \\
+\code{server/src/jobs/}, \code{ai/}, \code{services/} & Job queue and worker; AI provider layer; uploads, import, decisions, audit, results \\
+\code{client/src/} & React pages, review workspace, document viewer, rubric editor \\
+\code{htr/gradewise\_htr/} & Handwriting service, training, calibration, evaluation, dataset tools \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item Every request and response body is a zod schema in \code{shared/}. The API validates each body with it; a failure becomes HTTP 400 with field-level details, and an invalid id in a route becomes 404, never a server error.
+  \item The client imports the same types, so a contract change fails the type check on both sides.
+\end{itemize}
+
+\subsection{REST API}
+All routes are under \code{/api}. Every route except health and authentication requires a signed-in teacher (\cref{tab:api}).
+
+\begin{table}[htbp]
+\centering
+\caption{REST API endpoints, grouped by purpose.}
+\label{tab:api}
+\begin{tabularx}{\textwidth}{@{}P{7.0cm}L@{}}
+\toprule
+\textbf{Endpoints} & \textbf{Purpose} \\
+\midrule
+\code{GET /health}; \code{POST /auth/register}, \code{/login}, \code{/logout}; \code{GET /auth/me} & Public: status and sessions (rate-limited) \\
+\code{GET}, \code{POST /assessments}; \code{POST /assessments/import}; \code{GET}, \code{PUT}, \code{DELETE /assessments/:id} & Assessments; draft from a question paper and answer key \\
+\code{POST /assessments/:id/submissions}; \code{GET .../progress} & Upload up to 60 files; batch progress and worker status \\
+\code{GET}, \code{PATCH}, \code{DELETE /submissions/:id}; \code{POST .../reprocess}; \code{GET .../files/:index} & One paper; fix student identity; queue again; stream the original scan to its owner \\
+\code{GET /review-queue}; \code{POST /evaluations/:id/decision}; \code{PUT .../answer-text}; \code{POST .../reopen}; \code{POST /assessments/:id/}\allowbreak\code{evaluations/bulk-approve} & Review queue (riskiest first); approve, edit or reject; correct the transcription; undo; approve routine suggestions \\
+\code{GET /assessments/:id/results}, \code{results.csv}, \code{insights}, \code{audit} & Approved results, CSV, AI-vs-teacher comparison, audit log \\
+\code{/htr/...} & Line annotation, writer consent, dataset releases, model card \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------------------
+\subsection{Authentication with JSON Web Tokens}
+\label{sec:impl-auth}
+
+\gw{} uses a JSON Web Token \cite{rfc7519} as a signed session token, kept in a cookie that page scripts cannot read (flow in \cref{fig:auth-seq}).
+
+\textbf{Signing in.}
+\begin{itemize}
+  \item Passwords are hashed with bcrypt at cost 12 \cite{provos1999bcrypt}; they are never stored or logged in plain form.
+  \item For an unknown e-mail the server still compares the password with a fixed dummy hash, so response time does not reveal which addresses are registered.
+  \item Registration and sign-in are limited to 30 requests per 15 minutes per client. Registering an existing address returns 409.
+  \item On success, \code{setSessionCookie} (\cref{lst:jwt-sign}) signs a token whose only claim is the user id (\code{sub}), valid for 7 days.
+\end{itemize}
+
+\begin{lstlisting}[language=TypeScript,caption={Creating the session token and cookie (\code{server/src/http/errors.ts}).},label={lst:jwt-sign}]
+export function setSessionCookie(res: Response, userId: string): void {
+  const token = jwt.sign({ sub: userId }, config.jwtSecret, { expiresIn: `${SESSION_DAYS}d` });
+  res.cookie(SESSION_COOKIE, token, {   // SESSION_COOKIE = 'gw_session', SESSION_DAYS = 7
+    httpOnly: true,          // not readable by page scripts
+    sameSite: 'lax',         // not sent on cross-site form posts
+    secure: config.isProd,   // HTTPS only in production
+    maxAge: SESSION_DAYS * 24 * 3600 * 1000,
+    path: '/',
+  });
+}
+\end{lstlisting}
+
+\textbf{Checking every request.} \code{requireAuth} (\cref{lst:jwt-verify}) runs before every protected router:
+\begin{enumerate}
+  \item it reads the \code{gw\_session} cookie (missing: 401);
+  \item \code{jwt.verify} checks the signature and expiry with the server secret (bad or expired: 401, ``Your session has expired'');
+  \item it loads the user from MongoDB, so a deleted account is refused even with a valid token;
+  \item it attaches the teacher's id, which every route then uses to scope its database queries (\cref{sec:impl-mongo}).
+\end{enumerate}
+
+\begin{lstlisting}[language=TypeScript,caption={Verifying the token on every protected request.},label={lst:jwt-verify}]
+export const requireAuth: RequestHandler = async (req, _res, next) => {
+  const token = req.cookies?.[SESSION_COOKIE];
+  if (!token) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in to continue');
+  let userId: string;
+  try {
+    const payload = jwt.verify(token, config.jwtSecret);
+    if (typeof payload === 'string' || typeof payload.sub !== 'string') throw new Error('bad token');
+    userId = payload.sub;
+  } catch {
+    throw new HttpError(401, 'UNAUTHENTICATED', 'Your session has expired. Sign in again.');
+  }
+  const user = await User.findById(userId).lean();
+  if (!user) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in to continue');
+  req.user = { id: user._id, name: user.name, email: user.email };
+  next();
+};
+\end{lstlisting}
+
+\textbf{Cross-site request forgery.} Because the browser sends the cookie automatically, two defences are used: the SameSite=Lax cookie is not sent on cross-site form posts, and \code{csrfGuard} rejects with 403 every state-changing request (not GET, HEAD or OPTIONS) that lacks the header \code{X-Requested-With: gradewise}, which a cross-site form cannot add. The client adds it to every mutating call.
+
+\textbf{The secret and other protections.}
+\begin{itemize}
+  \item \code{JWT\_SECRET} comes from the environment and must be at least 32 characters; the server refuses to start in production without it. \code{npm run check:env} verifies it by length only and never prints it.
+  \item Sign-out clears the cookie. Tokens are not stored on the server, so a token stays valid until it expires (\cref{sec:limitations}).
+  \item Helmet adds security headers and a Content Security Policy; CORS allows only the client's origin; JSON bodies are limited to 1~MB. In production the API also serves the built client, so there is one origin and no cross-site cookie.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\subsection{Persistence with MongoDB}
+\label{sec:impl-mongo}
+
+MongoDB \cite{mongodbmanual} stores all application data through Mongoose schemas \cite{mongoosedocs}, and also holds the job queue (\cref{tab:collections}; data model in \cref{fig:er}).
+
+\begin{table}[htbp]
+\centering
+\caption{MongoDB collections and their key indexes.}
+\label{tab:collections}
+\begin{tabularx}{\textwidth}{@{}P{3.3cm}LP{4.5cm}@{}}
+\toprule
+\textbf{Collection} & \textbf{Contents} & \textbf{Key indexes} \\
+\midrule
+\code{users} & Teacher name, e-mail, bcrypt hash & \code{email} unique \\
+\code{assessments} & Owner, title, answer language; questions with model answers and rubric criteria embedded & \code{owner} \\
+\code{submissions} & One student's paper: file references with SHA-256, page map, status, progress, stored transcription & \code{\{assessment, createdAt\}}; \code{\{assessment, files.sha256\}} \\
+\code{evaluations} & One answer: AI suggestion (criteria, evidence, run log), review level and reasons, teacher decision & \code{\{submission, questionId\}} unique; \code{\{assessment, decision.status, review.level\}} \\
+\code{jobs} & Status, attempts, lease, next run time, last error & \code{\{status, runAfter\}}; \code{\{submission\}} unique while queued or processing \\
+\code{auditevents} & Actor, time, summary, before and after values & \code{\{assessment, at\}}; \code{\{evaluation, at\}} \\
+\code{workerheartbeats} & Last time each worker reported in & TTL on \code{lastSeenAt} (1 hour) \\
+\code{htr\_writers}, \code{htr\_documents}, \code{htr\_lines} & Pseudonymous writers and consent, documents, line crops and verified transcriptions & \code{lineId} unique; \code{\{docId, page, index\}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Design choices.}
+\begin{itemize}
+  \item \textbf{Embedding:} questions and criteria live inside the assessment, because they are read and edited together; evaluations are separate documents because each changes on its own.
+  \item \textbf{No duplicate results:} the unique \code{\{submission, questionId\}} index makes a retried job update an evaluation instead of adding one, and evaluations with a teacher decision are never overwritten.
+  \item \textbf{Duplicate uploads:} the \code{files.sha256} index finds a file already uploaded to the assessment; it is skipped and reported.
+  \item \textbf{Owner scoping:} every query includes the signed-in teacher's id. An assessment is loaded with \code{\{\_id, owner: req.user.id\}}, and papers and answers are reached only through it. Another teacher's record therefore returns 404, exactly like a missing one.
+\end{itemize}
+
+\textbf{The job queue in MongoDB.} Each paper becomes one document in \code{jobs}, so a batch survives a crash and never runs inside an HTTP request.
+\begin{itemize}
+  \item \textbf{One live job per paper:} a partial unique index on \code{submission}, active only while queued or processing, makes a second enqueue fail with duplicate-key error 11000, which is treated as ``already queued''.
+  \item \textbf{Atomic claim with a lease:} one \code{findOneAndUpdate} (\cref{lst:claim}) claims a job, so two workers can never take the same one; it also takes over a job whose 5-minute lease expired because its worker died. A running job renews its lease every 30 s.
+  \item \textbf{Retries:} attempt \(a\) is re-queued after \(\min(5\,\text{min},\ 15\,\text{s}\times 2^{a-1})\), or the delay the AI provider asks for. After 4 attempts, or on an error retrying cannot fix, the paper is marked failed with a readable message.
+  \item \textbf{Heartbeat:} each worker writes \code{lastSeenAt} every 10 s; the interface shows it online if the newest heartbeat is under 35 s old. A TTL index deletes heartbeats after one hour.
+\end{itemize}
+
+\begin{lstlisting}[language=TypeScript,caption={Atomic job claim (\code{server/src/jobs/queue.ts}).},label={lst:claim}]
+export async function claimNextJob(workerId: string): Promise<JobDoc | null> {
+  const now = new Date();
+  return Job.findOneAndUpdate(
+    { $or: [
+        { status: 'queued', runAfter: { $lte: now } },
+        { status: 'processing', lockedUntil: { $lt: now } }, // lease expired: previous worker died
+    ] },
+    { $set: { status: 'processing', lockedBy: workerId, lockedUntil: new Date(now.getTime() + LEASE_MS) },
+      $inc: { attempts: 1 } },
+    { sort: { runAfter: 1 }, returnDocument: 'after' },
+  );
+}
+\end{lstlisting}
+
+\textbf{What is stored where, and set-up.}
+\begin{itemize}
+  \item \textbf{MongoDB:} accounts, assessments, paper metadata, every transcribed line with its page, box and confidence, AI suggestions with run logs, decisions, the audit log, jobs and heartbeats.
+  \item \textbf{Private file storage:} the original scans, in a folder outside the web root (a GridFS driver can keep them inside MongoDB instead).
+  \item \textbf{Development:} an embedded MongoDB (mongodb-memory-server), so no installation is needed. \textbf{Cloud:} a MongoDB Atlas M0 cluster whose connection string is only in the git-ignored environment file. \code{npm run db:copy} copied the development data into Atlas with the same ids and created the indexes; it refuses to write into a non-empty database. \code{check:env} hides the user name and password of the URI.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\subsection{Uploads, worker and handwriting service}
+\label{sec:impl-worker}
+\textbf{Uploads.} Limits are 20~MB per file, 60 files per request and 40 pages per paper. The type is decided from the first bytes (\code{\%PDF-}, \code{FF D8 FF}, the PNG signature, \code{RIFF}\ldots\code{WEBP}), not the file name. Each file is one student's paper by default, with the name or ID suggested from the file name; several images can also form one paper. Storage keys are generated by the server and checked so they cannot leave the storage folder, and scans are streamed only after the owner check.
+
+\textbf{Worker.} A separate Node.js process runs two claim loops (configurable) and calls \code{processSubmission}, which is safe to run twice:
+\begin{enumerate}
+  \item \textbf{Reading:} a stored transcription is reused, so a retry after a grading failure does not read the paper again; otherwise the paper goes to the handwriting service and the returned lines are assigned to questions (\cref{tab:location}). Pages read so far are saved for the progress view.
+  \item \textbf{Grading:} groups of up to six questions per AI call, two runs, up to six calls in flight within the rate limit.
+  \item \textbf{Routing and saving:} evaluations are upserted with their review level. The paper moves to \code{needs\_review}; it becomes \code{finalized} only when every answer has a teacher decision.
+\end{enumerate}
+
+\textbf{Handwriting service.} The recogniser is a Python FastAPI process, the only non-JavaScript part, because the models and image libraries are Python libraries.
+\begin{itemize}
+  \item Endpoints: \code{GET /health}, \code{POST /v1/transcribe} (paper in, lines out) and \code{GET /v1/progress/\{rid\}}. It listens only on \code{127.0.0.1}; a shared token can be required.
+  \item Per page: render, deskew, find lines (\cref{alg:segment}), read them with the cascade (\cref{sec:alg-cascade}), and measure ink coverage. Each line returns text, calibrated confidence, model, box and flags.
+  \item Lines are read in batches of 8 with PyTorch's default of one thread per physical core, the fastest setting measured (\cref{sec:res-speed}).
+  \item The server sends one paper per worker at a time, with a time limit of at least 30 minutes or 5 minutes per page; sending several at once had made waiting papers time out.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\subsection{AI provider layer and assessment import}
+\label{sec:impl-ai}
+Grading depends only on an \code{AiProvider} interface with one method, \code{generateStructured}. Its request holds a task, a system prompt, text or file parts, a zod schema and a temperature. Another vendor can be added by implementing it.
+\begin{itemize}
+  \item \textbf{Providers:} \code{gemini}, and \code{mock} for tests only; the server refuses to start with the mock outside the test environment.
+  \item \textbf{Structured output:} the zod schema is converted to JSON Schema and sent as the response schema; the reply is validated again with zod before use.
+  \item \textbf{Fallback and limits:} two attempts per model, then the next model; a model failing twice rests for 90 s. A shared limiter allows 10 requests per minute by default.
+  \item \textbf{Traceability:} each grading run stores the model, the exact model version returned, the temperature and whether the output was valid.
+  \item \textbf{Data sent:} only transcribed answer text, never a student's scan. A vision-model path that sends scans exists only as a labelled baseline and is off by default. Without an API key, every answer is routed to the teacher with ``AI grading not configured''.
+\end{itemize}
+\textbf{Assessment import.} The teacher uploads the answer key and, optionally, the question paper (teacher documents, not student work). Gemini reads them at temperature 0 into a draft of questions, marks, model answers and criteria, with warnings; the draft is cleaned in code and saved only when the teacher creates the assessment.
+
+%% ---------------------------------------------------------------------------
+\subsection{Frontend and review workspace}
+\label{sec:impl-frontend}
+The client is a React single-page application with pages for sign-in, the dashboard, assessments (list, editor, import), the assessment workspace (upload, progress, review queue, results, CSV, audit log, AI-vs-teacher comparison), a cross-assessment review inbox, and handwriting annotation. The review workspace is the centre of the teacher's work:
+\begin{itemize}
+  \item \textbf{Left:} the original scan with page navigation and zoom; the boxes of the selected answer's lines are drawn on it, so every transcribed line can be checked against the handwriting.
+  \item \textbf{Right:} the transcription with \code{[illegible]} where the reader was unsure; criterion marks with explanations; evidence quotes marked verified or not found; the review level with stage-labelled reasons; and the decision bar.
+  \item \textbf{Actions:} approve, edit marks (overall or per criterion), or reject and enter marks; correct the transcription, which re-grades that answer only.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\subsection{Teacher decisions, audit log and results}
+\label{sec:impl-decisions}
+\begin{itemize}
+  \item \code{applyDecision} is the only code path that writes a final mark. \textbf{Approve} copies the suggestion and is refused when there is none; \textbf{edit} and \textbf{reject} take the teacher's marks, checked against the maximum, with criterion marks that must match the rubric and add up. An edit that changes nothing is recorded as an approval, so agreement statistics stay honest.
+  \item \textbf{Bulk approval} applies only to pending, routine, validly graded suggestions, and each is still recorded as a separate audited decision. \textbf{Reopen} returns an answer to pending.
+  \item \textbf{Text correction} keeps the recogniser's first reading and the line boxes, re-grades only that question, and, if the AI is unavailable, replaces the old suggestion with a failed one that requires review.
+  \item \textbf{Audit:} every change records the actor, time, summary and before and after values: assessment created, updated or deleted; paper uploaded, updated, reprocessed or deleted; answer approved, edited, rejected, reopened, corrected or bulk-approved; results exported.
+  \item \textbf{Results and CSV:} a student's total exists only when every question has a decision. The CSV holds approved marks only; cells starting with \code{=}, \code{+}, \code{-}, \code{@}, tab or carriage return get an apostrophe so a spreadsheet cannot run them as formulas; a UTF-8 byte-order mark keeps Indic names readable.
+\end{itemize}
+
+%% ===========================================================================
+\section{Algorithms}
+\label{sec:algorithms}
+
+\subsection{Line segmentation}
+\label{sec:alg-segment}
+TrOCR reads one line at a time, so each page is first split into lines (\cref{alg:segment}). The detector (PP-OCRv4 DB \cite{liao2020db,du2020ppocr} via RapidOCR \cite{rapidocr}) only finds where lines run; every piece of ink is then assigned to a line, which recovers punctuation and words the detector missed.
+
+\begin{algorithm}[htbp]
+\caption{Line segmentation of one page (\code{segment\_page}).}
+\label{alg:segment}
+\begin{algorithmic}[1]
+\Require page image \(I\)
+\Ensure ordered lines with straightened crops, boxes and flags; ink coverage
+\State detect text boxes; estimate skew from them; rotate \(I\) and detect again
+\State \(h \gets\) median box height \Comment{scale for every later threshold}
+\State chain boxes left to right along their local slope into line \emph{spines}; join chains that continue a row
+\State \(K \gets\) ink of the illumination-flattened page minus ruled and margin lines
+\State label connected components of \(K\); mark rule remnants and figures
+\State \textbf{Pass 1:} assign each component to the nearest spine
+\State \textbf{Pass 2:} cluster unassigned ink; join each cluster to the row it continues, or make a new line flagged \code{no\_detector\_support}; assign again
+\For{each spine with enough ink}
+  \State cut and straighten a band around its centre line; whiten ink of other lines, figures and margins
+  \State drop dark blobs near the border; flag \code{strong\_slant} if the line drops more than \(1.2h\)
+\EndFor
+\State flag \code{faint} lines (likely bleed-through); sort into reading order
+\State coverage \(\gets\) ink in kept lines \(/\) candidate ink \Comment{page flagged if below 0.85}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Cascade recognition and confidence calibration}
+\label{sec:alg-cascade}
+A fast \emph{small} model reads every line; an accurate \emph{base} model, about six times slower, re-reads lines the small model is unsure about (\cref{fig:cascade}). For a line decoded greedily into tokens with probabilities \(p_1,\dots,p_T\), three features are computed:
+\begin{equation}
+  \bar\ell = \frac{1}{T}\sum_{t=1}^{T}\log p_t, \qquad
+  p_{\min} = \min_t p_t, \qquad
+  \lambda = \log(1+n_{\text{chars}}).
+\end{equation}
+A logistic regression fitted on validation lines for each model turns them into the probability that the line is read well:
+\begin{equation}
+  \hat c = P(\text{CER}_{\text{line}}\le 10\%) = \sigma\!\left(\beta_0+\beta_1\bar\ell+\beta_2 p_{\min}+\beta_3\lambda\right),
+  \qquad \sigma(z)=\frac{1}{1+e^{-z}}.
+  \label{eq:calibration}
+\end{equation}
+Raw token probabilities tend to be over-confident \cite{guo2017calibration}, so only \(\hat c\) is shown and used. If \(\hat c_{\text{small}}\ge 0.8\) the small reading is kept; otherwise the base model reads the line and the reading with the higher calibrated confidence wins (ties go to the small model). A final confidence below 0.15 replaces the text with \code{[illegible]}, so the grader never sees a guess.
+
+\subsection{WiSE-FT weight interpolation}
+\label{sec:alg-wise}
+Fine-tuning on GNHK made the recogniser worse on writers from another source (\cref{sec:res-wise}). WiSE-FT \cite{wortsman2022wiseft} mixes every weight of the pretrained model \(\theta_0\) and the fine-tuned model \(\theta_1\), which share an architecture and starting point:
+\begin{equation}
+  \theta_\alpha = (1-\alpha)\,\theta_0 + \alpha\,\theta_1, \qquad \alpha\in[0,1].
+  \label{eq:wise}
+\end{equation}
+\(\alpha\) was chosen from \(\{0, 0.25, 0.5, 0.75, 1\}\) by a rule fixed before the sweep: the lowest mean of GNHK-validation strict CER and CVL-validation content CER, preferring the larger \(\alpha\) when two are within 0.2 points. The rule chose \(\alpha=0.75\) for both model sizes.
+
+\subsection{Grading runs and evidence-quote verification}
+\label{sec:alg-quote}
+Each grading call returns, per criterion, a verdict, marks, up to four evidence quotes and an explanation (prompt \code{grade-v1}; first run at temperature 0, second at 0.7). \code{interpretRun} rejects a run that misses a criterion, clamps marks to \([0, m_{ij}]\) in steps of 0.5, gives 0 for ``not met'' and ``cannot determine'', makes the verdict match the marks, computes totals in code, and checks every quote with \cref{alg:quote}.
+
+\begin{algorithm}[htbp]
+\caption{Verifying one evidence quote against the answer text (\code{matchQuote}).}
+\label{alg:quote}
+\begin{algorithmic}[1]
+\Require quote \(q\), answer text \(a\); threshold \(0.85\)
+\State normalise both: Unicode NFKC, lower case, collapse spaces; keep combining marks (Indic scripts)
+\If{\(q\) is one character} \Return whether it is a whole word of \(a\) \Comment{MCQ letters}
+\EndIf
+\If{\(q\) is contained in \(a\)} \Return \textbf{true}
+\EndIf
+\For{each window of \(a\) with \(0.8k\) to \(1.2k\) words, where \(k\) is the number of words in \(q\)}
+  \If{\(1 - \mathrm{lev}(q,\text{window})/\max(|q|,|\text{window}|) \ge 0.85\)} \Return \textbf{true} \Comment{\cite{levenshtein1966}}
+  \EndIf
+\EndFor
+\State \Return \textbf{false} \Comment{shown as ``not found in the answer''}
+\end{algorithmic}
+\end{algorithm}
+The tolerance absorbs small spacing or recognition differences, but a quote that is not in the answer cannot pass: invented evidence is detected rather than trusted.
+
+\subsection{Review routing}
+\label{sec:alg-routing}
+Each reason in \cref{tab:reasons} carries a code, a stage and a level. An answer is \emph{required} if any reason is required, else \emph{recommended} if any is recommended, else \emph{routine}. Provisional thresholds include: 3 or more low-confidence lines (or at least 25\% of the answer's lines), 3 or more \code{[illegible]} spans, or two grading runs differing by at least 25\% of the question's marks (minimum 1 mark) all require review. A risk score orders the queue only: starting at 1, it is multiplied by 0.4 per required and 0.75 per recommended reason, and risk is one minus the result. It is not presented as a probability.
+
+%% ===========================================================================
+\section{Datasets}
+\label{sec:datasets}
+
+Data is used in two separate roles: \textbf{training and evaluation data} to fine-tune, select and measure the recogniser (\cref{tab:datasets}), and \textbf{test and demonstration documents} used only to exercise and show the application (\cref{tab:testdocs}). None of the latter was used for training.
+
+\begin{table}[htbp]
+\centering
+\caption{Datasets used to train, select and evaluate the recogniser.}
+\label{tab:datasets}
+\begin{tabularx}{\textwidth}{@{}P{2.1cm}P{4.3cm}P{3.6cm}L@{}}
+\toprule
+\textbf{Dataset} & \textbf{Content and licence} & \textbf{Size used} & \textbf{Role} \\
+\midrule
+GNHK \cite{lee2021gnhk} & Camera-captured English handwriting from Africa, Asia, Europe and North America; CC BY 4.0 & Train 463 pages / 5,401 lines; validation 52 / 474; test 172 / 1,906 & Fine-tuning (train only); selection (validation); main test \\
+CVL \cite{kleber2013cvl} & Scanned handwriting of copied texts & Validation 216 lines (27 writers); test 566 lines (283 other writers) & Unseen-writer selection and test; never trained on \\
+IAM \cite{marti2002iam} & Scanned English handwriting & Not used directly & Already used by the TrOCR authors \cite{li2023trocr} \\
+Word list & 370,105 English words, public domain & -- & Misspelling metric only \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{GNHK lines.} GNHK labels words, so each line was rebuilt from its word polygons with the same preprocessing as the project's pages. 1,287 lines with maths, scribble or illegible tokens and 1,116 lines with printed words were dropped whole. Labels keep the writers' misspellings, so a model that ``corrects'' spelling is counted as wrong. The copy used is a Hugging Face re-packaging that keeps the original annotations, because the official page no longer offers the files.
+
+\textbf{The project's own collection (GradeWise-HW).} Three consenting contributors (W001--W003) gave 12 PDFs of college notes: 146 pages and 5,497 candidate lines. \textbf{No line has a verified transcription yet, so this collection was not used for training or for any reported accuracy figure.} Writers are pseudonymous, lines with names or roll numbers are never exported, and releases include only writers with recorded consent.
+
+\textbf{Rejected datasets.} User-supplied pangram word crops (no licence, a 12-word vocabulary, many crops not matching their labels); IIIT-HW-English-Word (licence not verifiable, word labels only); IIIT-HWS (synthetic fonts); IMGUR5K (archived, image links only, non-commercial); Bentham and READ (historical); RIMES and the IIIT Indic sets (not English).
+
+\begin{table}[htbp]
+\centering
+\caption{Documents used only to test and demonstrate the application.}
+\label{tab:testdocs}
+\begin{tabularx}{\textwidth}{@{}P{3.8cm}P{4.4cm}L@{}}
+\toprule
+\textbf{Documents} & \textbf{Source} & \textbf{Used for} \\
+\midrule
+10 answer sheets with teacher marks & Mendeley Data ``sf3kvjwknt'' \cite{mendeley2026exams}, CC BY 4.0 & End-to-end demonstration (\cref{sec:res-demo}); answer-location fixes \\
+Two 20-question papers (W001, W003) & Project contributors, with consent & Developing answer location (not held out); speed on real papers \\
+Typed test paper and key (6 questions) & Written for testing & Assessment import \\
+25 typed Hindi, Marathi and Gujarati answers & Constructed by the developers, not student work & Grading Indic text against English rubrics \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Splits and leakage controls.}
+\begin{itemize}
+  \item GNHK has no writer ids, so pages are the unit of every split (validation drawn from training pages with seed 13). A writer may still appear in both training and test, so GNHK test scores may be optimistic.
+  \item CVL's 283 test writers were never used for training or any choice. CVL validation uses other writers but the same copied texts.
+  \item Every choice (epochs, \(\alpha\), cascade threshold, segmenter, crop cleaning) and every calibration was fitted on validation data; each test set was used once per final comparison.
+  \item Answer-location rules were developed on W001/W003 and Mendeley papers, so their gains on those papers are development results (\cref{sec:res-location}).
+\end{itemize}

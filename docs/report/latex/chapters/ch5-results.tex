@@ -1,0 +1,583 @@
+\chapter{Experimental Results}
+\label{ch:results}
+
+This chapter reports the measured results: the recogniser (\cref{sec:res-finetune,sec:res-wise,sec:res-cascade,sec:res-segmentation,sec:res-calibration,sec:res-negative}), speed (\cref{sec:res-speed}), grading and answer location (\cref{sec:res-grading,sec:res-location}), an end-to-end demonstration (\cref{sec:res-demo}) and the software tests (\cref{sec:res-tests}). Every figure comes from a run whose predictions and metrics are stored with the project; estimates are marked as such.
+
+%% ===========================================================================
+\section{Evaluation Protocol and Metrics}
+\label{sec:res-protocol}
+
+\subsection{Metrics}
+\textbf{Character and word error rates.} For a predicted text and its reference, let \(S\), \(D\) and \(I\) be the substitutions, deletions and insertions of a minimum edit alignment \cite{levenshtein1966}, and \(N\) the length of the reference. Rates are computed over the whole corpus (sums over all lines), not averaged per line:
+\begin{equation}
+  \text{CER} = \frac{\sum (S_c+D_c+I_c)}{\sum N_c}, \qquad
+  \text{WER} = \frac{\sum (S_w+D_w+I_w)}{\sum N_w},
+\end{equation}
+where subscript \(c\) counts characters and \(w\) counts words.
+\begin{itemize}
+  \item \textbf{Strict} CER compares the texts as written: case, punctuation and spelling all count.
+  \item \textbf{Content} CER compares lower-cased text with punctuation removed. It is the main metric on CVL, whose labels carry no punctuation.
+  \item \textbf{Misspellings preserved:} the share of reference words that are not in a 370,105-word English list (misspellings, names, abbreviations) and that the model reproduces exactly.
+  \item \textbf{Insertions per reference word:} words the model adds that are not in the reference, a sign of invented text.
+\end{itemize}
+
+\textbf{Calibration.} Lines are grouped into \(M=10\) confidence bins \(B_m\). With \(n\) lines in total, the expected calibration error \cite{guo2017calibration} is
+\begin{equation}
+  \text{ECE} = \sum_{m=1}^{M}\frac{|B_m|}{n}\,\bigl|\operatorname{acc}(B_m) - \operatorname{conf}(B_m)\bigr|,
+\end{equation}
+where \(\operatorname{conf}(B_m)\) is the mean confidence in the bin and \(\operatorname{acc}(B_m)\) is the share of its lines that are actually read well (line CER \(\le 10\%\)). \textbf{AUROC} measures how well confidence separates good lines from bad ones (1 is perfect, 0.5 is chance).
+
+\textbf{Grading agreement.} For \(n\) answers with AI-suggested mark \(a_k\) and teacher mark \(t_k\):
+\begin{equation}
+\begin{gathered}
+  \text{MAE} = \frac{1}{n}\sum_{k=1}^{n}|a_k - t_k|, \\
+  \text{Exact} = \frac{1}{n}\sum_{k}\mathbb{1}[a_k=t_k], \qquad
+  \text{Within-1} = \frac{1}{n}\sum_{k}\mathbb{1}\bigl[|a_k-t_k|\le 1\bigr].
+\end{gathered}
+\end{equation}
+
+\subsection{Procedure}
+\begin{itemize}
+  \item \textbf{Confidence intervals} (95\%) are computed by bootstrap resampling \cite{efron1993bootstrap}. Pages are resampled for GNHK, which has no writer ids; writers are resampled for CVL.
+  \item \textbf{Comparisons} between two models use a \emph{paired} bootstrap on the same lines (2,000 resamples), or on the same pages for full-page runs (4,000 resamples). A difference is called significant only when its interval excludes zero.
+  \item \textbf{Every choice} was made on validation data, by a rule written down before the results were seen. Test sets were used once per final comparison.
+  \item \textbf{Hardware:} the laptop CPU with greedy decoding, unless the GPU is named.
+\end{itemize}
+
+%% ===========================================================================
+\section{Fine-Tuning the Recogniser}
+\label{sec:res-finetune}
+
+TrOCR-small (62M parameters) and TrOCR-base (334M) \cite{li2023trocr} were fine-tuned on the 5,401 GNHK training lines (AdamW, learning rate \(3\times10^{-5}\), 10\% warm-up, weight decay 0.01, batch 16, mild augmentation). The checkpoint with the best validation CER was kept.
+\begin{itemize}
+  \item \textbf{E1:} TrOCR-small, 1 epoch on the laptop CPU (about 85 minutes per epoch).
+  \item \textbf{E1-GPU:} the same, 8 epochs on a Colab T4 (2,704 steps, 13.8 minutes).
+  \item \textbf{E3:} TrOCR-small, 16 epochs on the T4 (27.3 minutes).
+  \item \textbf{E4:} TrOCR-base, 8 epochs on the T4 (46.6 minutes).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Recogniser results on the GNHK test set (1,906 lines, 172 pages). CER intervals are 95\% page-bootstrap CIs.}
+\label{tab:res-finetune}
+\begin{tabularx}{\textwidth}{@{}P{3.4cm}CCCCC@{}}
+\toprule
+\textbf{Model} & \textbf{Strict CER} & \textbf{Strict WER} & \textbf{Content CER} & \textbf{\hspace{0pt}Misspellings preserved} & \textbf{Insertions per word} \\
+\midrule
+Small, pretrained & 36.1\% [31.1, 41.6] & 75.4\% & 28.7\% & 8.7\% & 0.213 \\
+Base, pretrained & 31.8\% [27.6, 36.3] & 69.0\% & 24.1\% & 14.4\% & 0.173 \\
+E1: small, 1 epoch & 18.6\% [16.0, 21.5] & 45.9\% & 15.6\% & 22.8\% & 0.072 \\
+E1-GPU: small, 8 epochs & 14.2\% [12.0, 17.2] & 37.7\% & 11.8\% & 27.3\% & 0.049 \\
+E3: small, 16 epochs & 15.2\% [12.6, 18.4] & 38.5\% & 12.6\% & 26.7\% & 0.052 \\
+E4: base, 8 epochs & \textbf{13.2\%} [11.0, 15.7] & \textbf{35.2\%} & \textbf{10.8\%} & \textbf{30.0\%} & \textbf{0.038} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=0.86\textwidth, height=7.2cm,
+  xmin=0, xmax=42, xlabel={GNHK test strict CER (\%)},
+  ytick={0,...,8}, y dir=reverse,
+  yticklabels={Small, pretrained, Base, pretrained, E1: small 1 ep., E1-GPU: small 8 ep., E3: small 16 ep., E4: base 8 ep., WiSE small (\(\alpha\)=0.75), WiSE base (\(\alpha\)=0.75), Deployed cascade},
+  yticklabel style={font=\scriptsize, align=right},
+  bar width=7pt, enlarge y limits=0.07,
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/.cd, fixed, precision=1},
+  xmajorgrids, grid style={gwgrey!20}, axis line style={gwgrey!60}, tick style={gwgrey!60},
+]
+\addplot[fill=gwblue!70, draw=none] coordinates {
+  (36.1,0) (31.8,1) (18.6,2) (14.2,3) (15.2,4) (13.2,5) (14.1,6) (12.1,7) (11.9,8)};
+\end{axis}
+\end{tikzpicture}
+\caption{Strict CER on GNHK test for every model, on identical line crops. Lower is better.}
+\label{fig:res-finetune}
+\end{figure}
+
+\textbf{Paired comparisons} (difference in strict CER, 95\% CI):
+\begin{itemize}
+  \item Pretrained small \(\to\) E1-GPU: \(-21.9\) points \([-25.6, -18.5]\).
+  \item E1 (1 epoch) \(\to\) E1-GPU (8 epochs): \(-4.4\) points \([-5.1, -3.6]\).
+  \item E1-GPU \(\to\) E3 (16 epochs): \(+0.9\) \([+0.2, +2.0]\) on test (worse); \(-0.5\) \([-1.4, +0.2]\) on validation (a tie).
+  \item E1-GPU \(\to\) E4 (base): \(-1.1\) \([-1.7, -0.5]\) on test; \(-2.2\) \([-3.3, -1.1]\) on validation.
+\end{itemize}
+
+\textbf{Findings.}
+\begin{enumerate}
+  \item \textbf{Fine-tuning is the dominant effect.} It cuts TrOCR-small's error from 36.1\% to 14.2\% and reduces invented words by about three quarters (0.213 to 0.049 per word).
+  \item \textbf{About 8 epochs are enough} on 5.4k lines. Doubling to 16 epochs was no better on validation and slightly worse on test.
+  \item \textbf{The larger model helps, but modestly:} 1.1 points on test for 5.4 times the parameters.
+  \item \textbf{Spelling is the main weakness.} The best model reproduces only 30\% of non-dictionary words exactly. About 40\% are replaced by a dictionary word: the decoder's language model ``corrects'' the writer. For grading evidence this matters, because a corrected misspelling can make a wrong answer look right. This is a key reason for line confidence and mandatory teacher review.
+  \item \textbf{Error depends on the writing source.} E1-GPU's test CER by GNHK region: Africa 28.0\%, Asia 9.3\%, Europe 12.0\%, North America 13.0\%.
+\end{enumerate}
+
+%% ===========================================================================
+\section{Unseen Writers and WiSE-FT}
+\label{sec:res-wise}
+
+\subsection{Fine-tuning made unseen writers worse}
+The CVL test set (566 lines, 283 writers never used for training or for any choice) was used to check writers from a different source.
+
+\begin{table}[htbp]
+\centering
+\caption{Results on CVL test (566 lines, 283 unseen writers). Content CER is the primary metric because CVL labels have no punctuation.}
+\label{tab:res-cvl}
+\begin{tabularx}{\textwidth}{@{}LCCC@{}}
+\toprule
+\textbf{Model} & \textbf{Content CER} & \textbf{Content WER} & \textbf{Strict CER} \\
+\midrule
+TrOCR-small, pretrained & 7.8\% & 15.9\% & 14.0\% \\
+E1-GPU: small, fine-tuned on GNHK & 12.7\% & 25.1\% & 16.0\% \\
+TrOCR-base, pretrained & \textbf{6.6\%} & \textbf{14.2\%} & 12.5\% \\
+E4: base, fine-tuned on GNHK & 11.0\% & 22.8\% & 14.5\% \\
+WiSE small, \(\alpha=0.75\) & 9.6\% & 19.9\% & 13.5\% \\
+WiSE base, \(\alpha=0.75\) & 7.9\% & -- & \textbf{11.7\%} \\
+Deployed cascade & 8.1\% & -- & 11.9\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item Fine-tuning on GNHK made both sizes \textbf{worse} on these writers (paired, content CER): small by \(+4.9\) points \([4.1, 5.7]\), base by \(+4.3\) \([3.6, 5.1]\).
+  \item \textbf{Likely cause.} CVL is clean scanned handwriting, similar to IAM, on which the pretrained TrOCR models were themselves fine-tuned. Training on phone photos of notes specialised the weights and overwrote part of that ability.
+\end{itemize}
+
+\subsection{Choosing the interpolation weight on validation}
+WiSE-FT (\cref{eq:wise}) was swept over \(\alpha\) with the selection rule of \cref{sec:alg-wise}. For TrOCR-base, \(\alpha=0\) and \(0.25\) were skipped to save CPU time; this was recorded before any base result was seen.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=5.4cm, xmin=-0.05, xmax=1.05, ymin=5, ymax=35,
+  xlabel={\(\alpha\)}, ylabel={Validation strict CER (\%)}, xtick={0,0.25,0.5,0.75,1},
+  ymajorgrids, grid style={gwgrey!20}, axis line style={gwgrey!60}, tick style={gwgrey!60},
+  legend style={at={(0.97,0.97)}, anchor=north east}, legend cell align=left]
+\addplot[thick, color=gwblue, mark=*, mark size=1.8pt] coordinates {(0,32.5) (0.25,19.7) (0.5,14.2) (0.75,12.1) (1,12.6)};
+\addlegendentry{GNHK val}
+\addplot[thick, color=gwamber, mark=square*, mark size=1.8pt] coordinates {(0,13.5) (0.25,12.2) (0.5,12.0) (0.75,12.2) (1,14.9)};
+\addlegendentry{CVL val}
+\draw[gwgrey, dashed] (axis cs:0.75,5) -- (axis cs:0.75,35);
+\end{axis}
+\end{tikzpicture}
+\caption{TrOCR-small}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=5.4cm, xmin=-0.05, xmax=1.05, ymin=5, ymax=35,
+  xlabel={\(\alpha\)}, xtick={0,0.25,0.5,0.75,1},
+  ymajorgrids, grid style={gwgrey!20}, axis line style={gwgrey!60}, tick style={gwgrey!60},
+  legend style={at={(0.97,0.97)}, anchor=north east}, legend cell align=left]
+\addplot[thick, color=gwblue, mark=*, mark size=1.8pt] coordinates {(0.5,11.4) (0.75,9.6) (1,10.4)};
+\addlegendentry{GNHK val}
+\addplot[thick, color=gwamber, mark=square*, mark size=1.8pt] coordinates {(0.5,10.7) (0.75,11.5) (1,14.3)};
+\addlegendentry{CVL val}
+\draw[gwgrey, dashed] (axis cs:0.75,5) -- (axis cs:0.75,35);
+\end{axis}
+\end{tikzpicture}
+\caption{TrOCR-base (\(\alpha<0.5\) not run)}
+\end{subfigure}
+\caption{WiSE-FT interpolation curves on validation. \(\alpha=0\) is the pretrained model and \(\alpha=1\) the fine-tuned one; the dashed line marks the chosen \(\alpha=0.75\). Strict CER is shown for both sets; the selection score used CVL content CER.}
+\label{fig:res-alpha}
+\end{figure}
+
+\textbf{Selection scores} (mean of GNHK-validation strict CER and CVL-validation content CER, lower is better):
+\begin{itemize}
+  \item \textbf{Small:} 20.12, 13.42, 10.96, \textbf{10.54} and 12.26 for \(\alpha = 0, 0.25, 0.5, 0.75, 1\), so \(\alpha=0.75\).
+  \item \textbf{Base:} 8.89, \textbf{9.01} and 10.95 for \(\alpha = 0.5, 0.75, 1\). The first two are 0.12 apart, inside the 0.2 tie band, so the rule chose the larger \(\alpha=0.75\). It is also better than E4 in its own domain (GNHK validation 9.6\% against 10.4\%).
+\end{itemize}
+
+\subsection{Held-out test results}
+\begin{table}[htbp]
+\centering
+\caption{Test results of the final choices, computed after every choice was fixed.}
+\label{tab:res-wise-test}
+\begin{tabularx}{\textwidth}{@{}P{4.6cm}CCCC@{}}
+\toprule
+\textbf{Model} & \textbf{GNHK strict CER} & \textbf{GNHK content CER} & \textbf{CVL content CER} & \textbf{CVL strict CER} \\
+\midrule
+TrOCR-base, pretrained & 31.8\% & -- & 6.6\% & 12.5\% \\
+E4: base fine-tuned & 13.2\% [11.0, 15.7] & 10.8\% & 11.0\% & 14.5\% \\
+WiSE small, \(\alpha=0.75\) & 14.1\% & 11.4\% & 9.6\% & 13.5\% \\
+WiSE base, \(\alpha=0.75\) & 12.1\% [10.1, 14.6] & 9.6\% & 7.9\% & 11.7\% \\
+\textbf{Deployed cascade} (small \(\to\) base at 0.8) & \textbf{11.9\%} [9.8, 14.6] & \textbf{9.4\%} & 8.1\% & 11.9\% [10.8, 13.1] \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Paired comparisons.}
+\begin{itemize}
+  \item \textbf{E4 \(\to\) WiSE base:} GNHK strict \(-1.05\) points \([-1.45, -0.71]\); CVL content \(-3.02\) \([-3.51, -2.55]\). Both are significant, so interpolation improved the base model \emph{both} in its own domain and on unseen writers.
+  \item \textbf{E1-GPU \(\to\) WiSE small:} CVL content \(-3.05\) \([-3.56, -2.54]\); GNHK strict \(-0.18\) \([-0.52, +0.14]\), so there was no measurable loss in-domain.
+\end{itemize}
+
+\textbf{Answer to RQ1 and RQ2.}
+\begin{itemize}
+  \item Fine-tuning on in-the-wild handwriting more than halves GNHK error (RQ1), but costs 4--5 points on writers from another source.
+  \item WiSE-FT, chosen on validation only and with no extra training, removes most of that loss and also improves in-domain accuracy for the base model (RQ2).
+  \item \textbf{Limit:} each result comes from one training seed; repeating the fine-tuning with several seeds was deferred.
+\end{itemize}
+
+%% ===========================================================================
+\section{Cascade Threshold Selection}
+\label{sec:res-cascade}
+
+The cascade threshold (\cref{sec:alg-cascade}) decides how many lines the slow base model re-reads. It was chosen from \(\{0.6, 0.7, 0.8, 0.9\}\) by the same averaged validation score. Ties within 0.2 points went to the \emph{lower} threshold, which means fewer base-model calls.
+
+\begin{table}[htbp]
+\centering
+\caption{Cascade thresholds on validation (WiSE small \(\to\) WiSE base).}
+\label{tab:res-cascade}
+\begin{tabularx}{\textwidth}{@{}CCCCC@{}}
+\toprule
+\textbf{Threshold} & \textbf{GNHK val strict CER} & \textbf{CVL val content CER} & \textbf{Mean} & \textbf{Lines re-read by base (GNHK / CVL)} \\
+\midrule
+0.6 & 9.86\% & 8.69\% & 9.27 & 43\% / 34\% \\
+0.7 & 9.72\% & 8.50\% & 9.11 & 51\% / 47\% \\
+\textbf{0.8} & \textbf{9.49\%} & \textbf{8.46\%} & \textbf{8.97} & \textbf{66\% / 66\%} \\
+0.9 & 9.35\% & 8.28\% & 8.82 & 85\% / 88\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item 0.8 is the lowest threshold within 0.2 points of the best (0.9). Its validation score equals the base model alone (9.01) while the base model reads only about two thirds of the lines.
+  \item On test, the cascade sent 65\% (GNHK) and 66\% (CVL) of lines to the base model, and matched or beat the base model alone on GNHK (\cref{tab:res-wise-test}).
+  \item On a real three-page student paper (77 lines, laptop CPU), lowering the threshold to 0.6 saved only 5\% of the time (225.3 s against 237.4 s) and changed 7 of the 77 readings, so 0.8 was kept.
+\end{itemize}
+
+%% ===========================================================================
+\section{Line Finding and Full Pages}
+\label{sec:res-segmentation}
+
+A predicted line counts as found when its box overlaps a ground-truth line box with intersection over union \(\ge 0.5\). End-to-end CER scores the text of whole pages against the ground-truth lines.
+
+\begin{table}[htbp]
+\centering
+\caption{Line finding on GNHK, with reading by the same model (E1-GPU small) in every row.}
+\label{tab:res-seg}
+\begin{tabularx}{\textwidth}{@{}P{4.3cm}CCCCC@{}}
+\toprule
+\textbf{Segmenter} & \textbf{Predicted lines} & \textbf{Recall} & \textbf{Precision} & \textbf{Strict CER} & \textbf{Content CER} \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Validation: 52 pages, 474 lines}} \\
+Previous (S) & 755 & 73.4\% & 59.2\% & 22.1\% & 18.7\% \\
+Two-pass, first version & 655 & 71.9\% & 68.4\% & 22.3\% & 18.7\% \\
+Two-pass, final (S2) & 672 & \textbf{75.9\%} & \textbf{69.8\%} & \textbf{21.5\%} & \textbf{18.1\%} \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Test: 60 pages, never inspected}} \\
+Previous (S) & 923 & 74.2\% & 57.4\% & 19.65\% & 16.90\% \\
+Two-pass, final (S2) & 823 & \textbf{76.9\%} & \textbf{66.5\%} & \textbf{18.70\%} & \textbf{15.55\%} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Why S2 was built.} On the contributors' ruled notebook pages, lines were cut into fragments or lost; one page had about 920 ink components that belonged to no line. S2 removes slanted margin lines, keeps wide titles and adds the second ink-assignment pass.
+  \item \textbf{Test result.} Precision rose by 9 points, with clearly fewer fragment lines. The CER gain is \emph{not} statistically significant: \(-0.3\) points \([-2.4, +2.1]\) on a line-weighted, page-level paired bootstrap (26 pages better, 23 worse). S2 is at least as good on GNHK and fixes the failures seen on notebook pages, so it was deployed.
+  \item \textbf{Errors of the first segmenter} (25 validation pages): of the false detections, 94 were stray marks, 59 fragments of a true line and 24 boxes spanning two lines; of 257 true lines, 195 were found, 27 missed, 21 merged or offset and 14 split.
+\end{itemize}
+
+\subsection{How much page error comes from line finding}
+The deployed system (S2 and the cascade) was run on the 60 test pages, and the same 601 ground-truth lines were also read from perfect ground-truth crops (\cref{fig:res-split}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=0.62\textwidth, height=5.4cm, ymin=0, ymax=20,
+  symbolic x coords={Strict CER, Content CER}, xtick=data,
+  ylabel={CER (\%)}, bar width=16pt, enlarge x limits=0.45,
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/.cd, fixed, precision=1},
+  legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, draw=none}, legend cell align=left,
+  ymajorgrids, grid style={gwgrey!20}, axis line style={gwgrey!60}, tick style={gwgrey!60}]
+\addplot[fill=gwteal!75, draw=none] coordinates {(Strict CER,9.6) (Content CER,7.2)};
+\addlegendentry{Ground-truth line crops}
+\addplot[fill=gwblue!75, draw=none] coordinates {(Strict CER,16.8) (Content CER,13.8)};
+\addlegendentry{Own line finding (deployed)}
+\end{axis}
+\end{tikzpicture}
+\caption{The same 601 GNHK test lines read from perfect crops and through the deployed line finder. The gap is error caused by line finding.}
+\label{fig:res-split}
+\end{figure}
+
+\begin{itemize}
+  \item End-to-end, the deployed system reaches 16.8\% strict CER, 13.8\% content CER and 38.3\% WER.
+  \item From perfect crops of the same lines it would reach 9.6\%. So \((16.8-9.6)/16.8 \approx 43\%\) of full-page error comes from \textbf{finding} lines, not reading them (RQ3, first part).
+  \item A better recogniser alone cannot remove this part, so line finding is a first-class target for future work.
+\end{itemize}
+
+%% ===========================================================================
+\section{Confidence and Calibration}
+\label{sec:res-calibration}
+
+\subsection{Calibration of each model}
+Each model's calibration (\cref{eq:calibration}) was fitted on its GNHK validation predictions and measured on GNHK test. It reduced the expected calibration error from 0.181 to 0.024 for E1, from 0.235 to 0.058 for E4 and from 0.217 to \textbf{0.033} for the deployed WiSE base model (AUROC 0.880); the WiSE small model reached 0.054 (AUROC 0.886). At the WiSE base model's validation threshold (0.673), 56\% of test lines lie above it, and 12.7\% of those are bad against 68.9\% of the lines below.
+
+\subsection{Can a teacher trust a line that is not flagged?}
+The deployed cascade's confidence and low-confidence flag were recomputed exactly as the service computes them, on both test sets. A line is ``badly wrong'' when its CER exceeds 30\%.
+
+\begin{table}[htbp]
+\centering
+\caption{The deployed confidence flag on two sets of unseen writers.}
+\label{tab:res-trust}
+\begin{tabularx}{\textwidth}{@{}LCC@{}}
+\toprule
+ & \textbf{GNHK test (same source)} & \textbf{CVL test (different source)} \\
+\midrule
+Lines flagged for checking & 35.3\% & 32.7\% \\
+Unflagged lines that are bad (confident but wrong) & 14.2\% & 28.3\% \\
+\textbf{Unflagged lines that are badly wrong} & \textbf{2.2\%} & \textbf{0.8\%} \\
+Badly wrong lines caught by the flag & 90.5\% & 93.5\% \\
+Flagged lines that really are bad & 73.4\% & 84.9\% \\
+ECE (10 bins) & 0.066 & \textbf{0.213} \\
+Mean confidence vs observed share of good lines & 0.70 vs 0.65 & 0.74 vs 0.53 \\
+AUROC & 0.877 & 0.863 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Findings (RQ3, second and third parts).}
+\begin{itemize}
+  \item \textbf{The flag works as a filter for serious misreadings.} More than 90\% of badly wrong lines are flagged, and only 2.2\% and 0.8\% of unflagged lines are badly wrong.
+  \item \textbf{Smaller errors still pass.} 14--28\% of unflagged lines have some error above 10\% CER. An unflagged line is not guaranteed to be right.
+  \item \textbf{The calibration does not transfer.} Fitted on GNHK, it is over-confident on CVL by 21 points (0.74 predicted against 0.53 observed). The application therefore describes confidence as calibrated on one handwriting dataset and ``a guide'', not as a probability.
+\end{itemize}
+
+\subsection{On the contributors' own handwriting}
+No contributor line has a verified transcription, so CER cannot be measured on them. Model confidence can still be observed. On two pages of contributor W001's assignment, run through the application:
+\begin{itemize}
+  \item with the first deployed model (E4) and segmenter, 56 of 62 lines (90\%) were low-confidence, and 3 of 5 answers were located;
+  \item with S2 and the WiSE cascade, 41 of 58 lines (71\%) were low-confidence, 5 of 5 answers were located and 5 lines were sent to the grader as \code{[illegible]};
+  \item in both runs, every answer was routed to required review.
+\end{itemize}
+The public-data models are clearly weaker on this writer than on the benchmarks, and the system surfaced this rather than hiding it.
+
+%% ===========================================================================
+\section{Negative Results}
+\label{sec:res-negative}
+The following changes were measured and \emph{not} adopted.
+\begin{itemize}
+  \item \textbf{int8 quantisation} of E1 was 33\% faster (0.41 against 0.61 s per line) but raised GNHK test CER from 18.6\% to 29.3\%: \(+10.7\) points \([+9.5, +11.9]\).
+  \item \textbf{Beam search} (width 4) gave 13.23\% validation CER against 13.20\% for greedy decoding, and was 50\% slower.
+  \item \textbf{16 training epochs} (E3) were no better than 8 (\cref{sec:res-finetune}).
+  \item \textbf{Dropping faint lines} in the segmenter lowered recall on validation (0.734 to 0.728) with no real gain; faint lines are flagged instead.
+  \item \textbf{Line-crop cleaning (E7).} A background-flattening step (\code{flat}) was chosen on validation crops (score 10.54 to 10.18) and confirmed on test crops, but it made full pages worse (\cref{tab:res-e7}).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Crop cleaning: better on ground-truth crops, worse on the crops the application actually reads.}
+\label{tab:res-e7}
+\begin{tabularx}{\textwidth}{@{}P{5.0cm}CCC@{}}
+\toprule
+\textbf{Deployed cascade} & \textbf{Without cleaning} & \textbf{With \code{flat}} & \textbf{Difference [95\% CI]} \\
+\midrule
+GNHK test crops, strict CER & 11.94\% & 11.74\% & \(-0.20\) \([-0.75, +0.21]\) \\
+CVL test crops, content CER & 8.11\% & 7.66\% & \(-0.45\) \([-0.85, -0.05]\) \\
+\textbf{60 full GNHK test pages, strict CER} & \textbf{16.80\%} & \textbf{17.67\%} & \(\mathbf{+1.3}\) \([+0.47, +2.39]\) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item The crop rows are paired line-level differences. The full-page row is a line-weighted, page-level paired bootstrap estimate, which is why it is not simply the difference of the two corpus CERs.
+  \item Line segmentation was identical in both full-page runs (823 lines), so only the reading differed; 30 pages got worse and 10 better.
+  \item The cause was not established. Cleaning was therefore not deployed.
+  \item \textbf{Lesson:} a step chosen and confirmed on ground-truth crops made the real system worse. Changes to what the deployed pipeline reads must be checked on full pages.
+\end{itemize}
+
+%% ===========================================================================
+\section{Processing Speed}
+\label{sec:res-speed}
+
+\subsection{Where the time goes}
+The reading pipeline was profiled on two real notebook pages (48 lines) on the laptop.
+\begin{itemize}
+  \item Line finding takes 6\% of reading time, the small model 14\% and the base model \textbf{81\%}.
+  \item On this writer the small model was confident about only 3 of 48 lines, so 94\% of lines were read twice. On GNHK test pages the base model re-reads 75\% of lines.
+  \item \textbf{CPU settings} were compared on the same 93 lines, all giving identical text. 8 threads with batches of 8 was fastest (0.42 s per line for the small model, 2.67 s for the base model, 140.2 s in total), against 198.6 s with batch 1, 146.6 s with batch 16, 207.7 s with 4 threads and 167.6 s with 16 threads.
+\end{itemize}
+
+\subsection{Real papers and GPU comparison}
+\begin{itemize}
+  \item \textbf{Two real 14--15 page papers} (W003: 15 pages, 536 lines; W001: 14 pages, 404 lines) took 1,443 s and 827 s to read: \textbf{37.8 minutes} for 940 lines (2.42 s per line), one attempt each.
+  \item Before a reliability fix, W001 alone took 72 minutes over 3 attempts. Both papers had been sent to the reader at once; W001's time limit ran while it waited behind W003, so it timed out and was re-read from page 1. The worker now sends one paper at a time.
+  \item \textbf{On a Colab T4} (public GNHK data only), the cascade read 8.9 lines per second in fp32, with output identical to the laptop on all 1,906 test lines. In fp16 it read 24.9 lines per second at 11.89\% CER (98.5\% of lines identical).
+  \item \textbf{Estimate:} 15 papers of 14--15 pages (about 7,000 lines) would take about 4.8 hours on the laptop CPU. A GPU host is needed for large batches of long papers.
+\end{itemize}
+
+\subsection{Grading speed}
+For each paper, grading calls were first sent one after another. They are now sent together, at most six at a time, still through the per-minute rate limiter. On a small constructed test (2 questions, 2 runs, 4 calls), grading took \textbf{30.5 s} one after another and \textbf{14.4 s} together, with identical marks.
+
+%% ===========================================================================
+\section{Grading Experiments}
+\label{sec:res-grading}
+
+\subsection{One question per call against six}
+Kortemeyer et al.\ reported bookkeeping errors when long rubrics were graded in one call \cite{kortemeyer2024thermo}. The system grades six questions per call. The stored readings of W001 and W003 (14 answers) were graded three times at temperature 0: one question per call, six per call, and six per call again.
+
+\begin{table}[htbp]
+\centering
+\caption{Grading the same 14 answers one per call and six per call.}
+\label{tab:res-batching}
+\begin{tabularx}{\textwidth}{@{}LCCC@{}}
+\toprule
+ & \textbf{Six vs six again} & \textbf{One vs six} & \\
+\midrule
+Same total marks & 14 / 14 & 10 / 14 & \\
+Mean absolute difference & 0 & 0.29 & \\
+Largest difference & 0 & 1 mark (of 5) & \\
+Same marks per criterion & 42 / 42 & 36 / 42 & \\
+\midrule
+ & \textbf{One per call} & \textbf{Six per call} & \textbf{Six again} \\
+\midrule
+Evidence quotes found in the answer & 76 / 77 (99\%) & 66 / 72 (92\%) & 69 / 73 (95\%) \\
+Grading calls & 14 & 3 & 3 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item At temperature 0, six per call was fully repeatable, so the differences come from batching, not randomness.
+  \item One per call changed 4 of 14 totals by one mark each (3 up, 1 down). Without teacher marks for these answers, it cannot be said which is more accurate.
+  \item One per call produced fewer unverifiable quotes. Every unverifiable quote came from one badly misread answer, and none was copied from another question, so this is not cross-question mix-up.
+  \item \textbf{Cost:} one per call needs 5--6 times more API calls. Six per call stays the default; teacher-typed corrections are already graded one per call.
+  \item \textbf{Limit:} 14 hard answers from 2 papers, all routed to required review.
+\end{itemize}
+
+\subsection{Typed Hindi, Marathi and Gujarati answers}
+25 typed answers, constructed by the developers (not student work), were graded against English rubrics with the production prompt.
+\begin{itemize}
+  \item 25 of 25 received the intended marks; 19 of 19 received the same marks as the English version of the same content.
+  \item 37 of 37 evidence quotes were found verbatim in the answer's own script, so the quote check works for these scripts.
+  \item This shows that typed Indic answers can be graded; it says nothing about reading Indic handwriting, which the system does not do.
+\end{itemize}
+
+%% ===========================================================================
+\section{Answer Location on Real Papers}
+\label{sec:res-location}
+
+The answer-location rules (\cref{tab:location}) were developed on real papers. The results below are \textbf{development results, not held-out results}: the rules were designed on the same papers.
+
+\begin{table}[htbp]
+\centering
+\caption{Answers located before and after the location rules were added.}
+\label{tab:res-location}
+\begin{tabularx}{\textwidth}{@{}P{4.4cm}P{4.6cm}CC@{}}
+\toprule
+\textbf{Paper} & \textbf{Problem addressed} & \textbf{Before} & \textbf{After} \\
+\midrule
+W001 (20 questions) & No clear question numbers; misread numbers & 10 / 20 & 20 / 20 \\
+W003 (20 questions) & Same & 5 / 20 & 20 / 20 \\
+Mendeley Student\_1 (35 questions) & Answers written out of order & 23 / 35 & 33 / 35 \\
+Mendeley Student\_2 & Same; hard-to-read writing & 11 / 35 & 13 / 35 \\
+Mendeley Student\_4 & A stray ``Q1'' inside an answer; MCQs in two columns & 2 / 35 & 31 / 35 \\
+Mendeley Student\_5 & MCQ letters written at the end & 7 / 35 & 23 / 35 \\
+Mendeley Student\_6 & Same; hard-to-read writing & 7 / 35 & 11 / 35 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item On W001 and W003, lines left unassigned fell from 32 to 2 and from 110 to 4.
+  \item \textbf{Remaining failures:} a misread number stays answer text (``S.B'' for ``5. B''), and an unnumbered first answer stays unassigned and is shown to the teacher.
+  \item Every answer placed by an inferred method is routed for review, so a wrong placement is visible to the teacher.
+\end{itemize}
+
+%% ===========================================================================
+\section{End-to-End Demonstration on Public Answer Sheets}
+\label{sec:res-demo}
+
+\begin{itemize}
+  \item \textbf{Papers:} 10 handwritten answer sheets (40 pages) from a public Data Science examination dataset \cite{mendeley2026exams}: 20 multiple-choice questions of 1 mark and 15 short answers of 2 marks, 50 marks per paper. The assessment was created with the import feature (AI draft in 10 s).
+  \item \textbf{Reference marks:} the dataset's teacher marks were \emph{not} shown to the application and were not used for grading, tuning or training; they are used only for comparison with the AI \emph{suggestions}, which are not final marks.
+  \item \textbf{Processing:} all 10 papers were read and graded in \textbf{24.7 minutes} on the laptop, one attempt each, no failures.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{AI-suggested totals and the dataset teacher's totals (demonstration batch). ``No suggestion'' means the answer was not located or was unreadable and went to the teacher without a suggested mark.}
+\label{tab:res-demo}
+\begin{tabularx}{\textwidth}{@{}P{1.0cm}CCCCC@{}}
+\toprule
+\textbf{Paper} & \textbf{AI MCQ (of 20)} & \textbf{Teacher MCQ} & \textbf{AI short answers (of 30)} & \textbf{Teacher short answers} & \textbf{Review: required / recommended} \\
+\midrule
+S01 & 8 (4 none) & 12 & 15 (0 none) & 21 & 8 / 27 \\
+S02 & 5 (13 none) & 10 & 3 (10 none) & 13 & 27 / 8 \\
+S03 & 8 (6 none) & 11 & 3 (7 none) & 13 & 17 / 18 \\
+S04 & 7 (9 none) & 15 & 16 (3 none) & 21 & 16 / 19 \\
+S05 & 9 (6 none) & 11 & 1 (9 none) & 15 & 18 / 17 \\
+S06 & 2 (17 none) & 15 & 6 (8 none) & 14 & 31 / 4 \\
+S07 & 6 (6 none) & 9 & 8 (2 none) & 15 & 16 / 19 \\
+S08 & 3 (14 none) & 11 & 0 (14 none) & 14 & 31 / 4 \\
+S09 & 6 (6 none) & 9 & 8 (4 none) & 19 & 15 / 20 \\
+S10 & 6 (6 none) & 2 & 4 (8 none) & 14 & 16 / 19 \\
+\midrule
+\textbf{Total} & \textbf{60} & \textbf{105} & \textbf{64} & \textbf{159} & \textbf{195 / 155} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Results}
+\begin{itemize}
+  \item \textbf{Totals:} AI suggestions sum to 124 of 500 marks; the teacher awarded 264. The gap comes mainly from answers with \emph{no} suggestion (not located or unreadable), which count as zero here and are left for the teacher to mark.
+  \item \textbf{Short answers where the AI suggested a mark} (85 of 150):
+    \begin{itemize}
+      \item mean absolute error \textbf{0.76} marks (out of 2);
+      \item exact agreement \textbf{40\%}; within one mark \textbf{84\%};
+      \item 51 suggestions were off by one mark or more, and \textbf{all 51 were flagged for review}.
+    \end{itemize}
+  \item \textbf{Review levels:} 195 answers required review, 155 recommended review, and \textbf{none} was routine.
+\end{itemize}
+
+\subsection{What this demonstration does and does not show}
+\begin{itemize}
+  \item \textbf{It shows} that the complete workflow runs on real, unseen exam papers without failures, that every question receives an evaluation or a clear reason, and that no AI suggestion becomes a mark without a teacher.
+  \item \textbf{It does not show} that routing is \emph{selective}. Every answer was routed to review, so ``all large errors were flagged'' is guaranteed here and says nothing about how well the flags separate good from bad suggestions.
+  \item \textbf{It does not show} grading accuracy in general: 10 papers from one exam, one teacher and no second marker. The figures describe this batch only.
+  \item Separate runs of the same papers gave slightly different AI totals (for example in \cref{tab:res-location}), because the second grading run uses temperature 0.7 and the readings were redone after rule changes.
+\end{itemize}
+
+%% ===========================================================================
+\section{Software Testing}
+\label{sec:res-tests}
+
+\begin{table}[htbp]
+\centering
+\caption{Automated tests (last full runs on 5--6 December 2026).}
+\label{tab:res-tests}
+\begin{tabularx}{\textwidth}{@{}P{3.6cm}P{1.8cm}L@{}}
+\toprule
+\textbf{Suite} & \textbf{Result} & \textbf{What it covers} \\
+\midrule
+Type check (shared, server, client) & clean & Contracts used consistently on both sides \\
+Server: unit and API integration (Vitest, in-memory MongoDB) & 102 passed & Registration, sign-in and route protection; rubric validation; upload validation and queuing; original files served only to their owner; retries and idempotent processing; re-runs never overwrite decisions; decisions, bulk approval, text correction and audit; results, CSV (with BOM) and agreement statistics; grading interpretation and quote matching (including Indic scripts and one-letter MCQ quotes); routing rules; answer location (out-of-order answers, numbered runs); concurrent grading identical to sequential \\
+Client (Vitest, Testing Library) & 56 passed & API client (cookies, CSRF header on mutating requests, error and 401 handling); decision bar (criterion bounds, half-mark steps, marks required for rejection); text-correction box \\
+Handwriting service (pytest) & 29 passed & Data handling, geometry, image cleaning, metrics, speed settings giving identical lines \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Not tested:}
+\begin{itemize}
+  \item CER on the project's own writers, because no line has been verified;
+  \item repeated training seeds;
+  \item agreement with teacher marks per review level, beyond the demonstration batch;
+  \item a recorded browser click-through of the newest correction box (covered instead by an integration test and three component tests).
+\end{itemize}
+
+%% ===========================================================================
+\section{Discussion}
+\label{sec:res-discussion}
+
+How each objective was met is summarised in \cref{sec:conclusions}. The main observations are:
+\begin{itemize}
+  \item \textbf{Reading is the weak stage.} Even the best configuration misreads about one character in six on full pages, line finding causes about 43\% of that, and the models are clearly weaker on the contributors' writing. This supports the design decision to keep reading separate from grading and visible to the teacher.
+  \item \textbf{WiSE-FT is a cheap, measurable gain.} It needs no training and improved both in-domain and unseen-writer accuracy for the base model.
+  \item \textbf{Line-level benchmarks can mislead.} Crop cleaning passed line-level validation and test but failed on full pages.
+  \item \textbf{Review load is high.} On real papers almost every answer needs some review. The system currently saves the teacher reading and bookkeeping effort, not the act of checking.
+\end{itemize}

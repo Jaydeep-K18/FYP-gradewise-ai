@@ -1,0 +1,85 @@
+\chapter{Conclusion and Future Work}
+\label{ch:conclusion}
+
+%% ===========================================================================
+\section{Conclusions}
+\label{sec:conclusions}
+
+\gw{} was built as an assistant that reads handwritten answer sheets, suggests rubric-based marks with checked evidence, and leaves every final mark to the teacher. The conclusions below follow the objectives of \cref{sec:objectives}.
+
+\begin{enumerate}[label=\textbf{C\arabic*.}]
+  \item \textbf{A complete, teacher-controlled workflow exists (O1, O6).}
+    \begin{itemize}
+      \item A teacher can import or write an assessment, upload a batch of papers, follow progress, review each answer beside the original scan, approve, edit or reject, and export approved marks.
+      \item Ten unseen public answer sheets (40 pages) were processed in 24.7 minutes on a laptop without failures.
+      \item No mark becomes final without a signed-in teacher; every decision and correction is audited; results and CSV contain approved marks only.
+    \end{itemize}
+  \item \textbf{The project's own recogniser runs on a CPU and keeps scans local (O2).}
+    \begin{itemize}
+      \item Fine-tuning TrOCR on in-the-wild handwriting cut GNHK test CER from 36.1\% to 14.2\% (small model).
+      \item The deployed WiSE-FT cascade reaches 11.9\% strict CER on GNHK test and 8.1\% content CER on 283 unseen CVL writers.
+      \item Only transcribed text, never a student's scan, is sent to the AI grading service.
+    \end{itemize}
+  \item \textbf{WiSE-FT transfers to a text recogniser (R1).} Weight interpolation, chosen on validation only, removed most of the unseen-writer loss caused by fine-tuning (CVL content CER \(-3.0\) points, CI \([-3.5,-2.6]\)) and also improved in-domain accuracy (GNHK \(-1.05\) points), with no extra training.
+  \item \textbf{Reading errors were located by stage (O3, R2).} On the same 601 lines, CER is 9.6\% from perfect crops and 16.8\% through the system's own line finder: about 43\% of full-page error comes from finding lines.
+  \item \textbf{Uncertainty is visible, but its limits are measured (O5, R3).}
+    \begin{itemize}
+      \item The line flag catches more than 90\% of badly wrong lines; only 2.2\% (GNHK) and 0.8\% (CVL) of unflagged lines are badly wrong.
+      \item A calibration fitted on one handwriting source is over-confident on another (ECE 0.066 against 0.213), so confidence is presented as a guide, not a probability.
+    \end{itemize}
+  \item \textbf{Grading is checked in code (O4).} Evidence quotes are verified against the transcription, marks are clamped to the rubric, totals are computed in code, and two runs are compared. On the demonstration batch, suggested short-answer marks had a mean absolute error of 0.76 (out of 2), with 84\% within one mark of the dataset teacher.
+  \item \textbf{The evaluation is reproducible and honest (O7).} All choices were made on validation data, test results carry bootstrap intervals, and negative results (quantisation, beam search, crop cleaning) are reported.
+\end{enumerate}
+
+\textbf{Overall.} The reading stage, not the grading stage, is the main source of error and the main reason for teacher review. On real papers almost every answer still needed some review. The system therefore reduces the teacher's reading and bookkeeping work and makes errors visible; it does not yet reduce the number of answers a teacher must check.
+
+%% ===========================================================================
+\section{Limitations}
+\label{sec:limitations}
+
+\subsection{Handwriting recognition}
+\begin{itemize}
+  \item \textbf{No accuracy figure on the project's own student handwriting.} None of the 5,497 contributor lines has a verified transcription yet. All CER figures are on public data, and on the contributors' pages most lines were low-confidence (71\% on one tested pair of pages).
+  \item \textbf{Line finding is heuristic} and causes about 43\% of page error.
+  \item \textbf{Spelling is ``corrected''.} The best model reproduces only 30\% of non-dictionary words exactly, which can make a wrong answer look right.
+  \item \textbf{Calibration} was fitted on GNHK only and is over-confident on a different source.
+  \item \textbf{One training seed} per configuration. GNHK has no writer ids, so a writer may appear in both its training and test pages.
+  \item \textbf{Not read at all:} mathematical working, diagrams and Indic handwriting. Indic answers must be read or typed in by the teacher.
+\end{itemize}
+
+\subsection{Answer location, grading and routing}
+\begin{itemize}
+  \item \textbf{Answer-location rules and thresholds were developed on seven real papers} and are not validated on held-out papers.
+  \item \textbf{Routing thresholds are provisional.} The demonstration routed every answer to review, so the ability of the flags to separate good suggestions from bad ones was not shown.
+  \item \textbf{Grading evidence is small:} ten papers from one exam with one teacher and no second marker; the batching study used 14 answers.
+  \item \textbf{Dependence on an external provider:} grading needs the Gemini API. On the free tier it is limited to about 10 requests per minute, and an outage of about 11 minutes once exhausted a job's retries (the stored readings were kept).
+\end{itemize}
+
+\subsection{System}
+\begin{itemize}
+  \item \textbf{Speed:} on the laptop CPU, reading takes about 2.4 s per line, so a batch of long papers takes hours. Faster reading needs a GPU host.
+  \item \textbf{Scope:} one student per PDF or image set; no separation of several students in one combined scan; teacher accounts only.
+  \item \textbf{Sessions:} tokens are not stored on the server, so a token cannot be revoked before it expires (7 days).
+  \item \textbf{Deployment:} the system runs locally with a cloud database (MongoDB Atlas). Container files exist, but no public deployment was made or verified.
+\end{itemize}
+
+%% ===========================================================================
+\section{Future Work}
+\label{sec:future}
+
+The items are ordered by expected value, highest first.
+\begin{enumerate}
+  \item \textbf{Verify contributor lines and measure on student handwriting.}
+    \begin{itemize}
+      \item Verify about 50 lines per writer in the existing annotation pages, then report CER per writer.
+      \item Fine-tune with leave-one-writer-out testing, as already scripted.
+      \item Re-fit the confidence calibration on student lines.
+    \end{itemize}
+  \item \textbf{Improve line finding,} the cause of about 43\% of page error, for example with a learned line detector trained on page-level annotations, judged on full pages rather than crops.
+  \item \textbf{Calibrate review routing against teacher decisions.} The application already records each approval, edit and rejection next to the AI suggestion and its review level. With enough decided answers, the accuracy of each review level can be measured and the thresholds set from data.
+  \item \textbf{Run the recogniser on a GPU host.} The fp16, batch and detector settings were measured on a T4 and are ready to enable; end-to-end batch timing on such a host is still to be done.
+  \item \textbf{Strengthen the recogniser results:} repeat fine-tuning with several seeds, and compare decoders with a weaker language prior (for example character-level CTC recognisers) on misspelling preservation.
+  \item \textbf{Widen coverage:} Indic handwriting recognition (with licence-checked datasets), mathematical working and diagrams, and separation of several students in one scan.
+  \item \textbf{Study teacher agreement:} have several teachers mark the same papers, to measure how AI suggestions compare with the normal variation between teachers.
+  \item \textbf{Deploy publicly} with private object storage, a separate worker and server-side session revocation.
+\end{enumerate}

@@ -1,0 +1,33 @@
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+Marking handwritten answer sheets is slow, repetitive work for teachers. Recent studies that grade scanned answers with large language models report that reading the handwriting is the hardest step. They also report that the models' confidence is often unreliable, and that student scans are sent to outside services. In some systems, a mark can become final without a teacher's review.
+
+\gw{} is a full-stack application that assists the teacher without taking over the final decision. It is built on MongoDB, Express, React and Node.js, with a separate Python service for handwriting recognition.
+\begin{itemize}
+  \item \textbf{Assessments.} The teacher creates an assessment from a question paper and an answer key, then uploads one scanned paper per student.
+  \item \textbf{Reading.} A background worker sends each paper to the project's own handwriting recogniser. A TrOCR-small model reads every line, and a TrOCR-base model re-reads the lines it is unsure about. Both models were fine-tuned on public handwriting and then interpolated with their pretrained weights (WiSE-FT).
+  \item \textbf{Grading.} Only the transcribed text is sent to Gemini, which grades each rubric criterion and quotes the student's words as evidence. The server then checks every quote against the transcription, clamps marks to the rubric, and compares two grading runs.
+  \item \textbf{Review.} Each answer is routed to required, recommended or routine review, with reasons labelled by stage. No mark becomes final until a signed-in teacher approves, edits or rejects it, and every decision is recorded in an audit log.
+\end{itemize}
+
+Results on public handwriting, with every model choice made on validation data only:
+\begin{itemize}
+  \item \textbf{Fine-tuning.} Fine-tuning on the GNHK dataset cut TrOCR-small's character error rate (CER) from 36.1\% to 14.2\%.
+  \item \textbf{Robustness.} Fine-tuning made both model sizes worse on unseen writers from the CVL dataset. WiSE-FT removed most of this loss without retraining: the base model's content CER fell from 11.0\% to 7.9\% (\(-3.0\) points, 95\% CI \([-3.5,-2.6]\)), and GNHK accuracy also improved.
+  \item \textbf{Deployed recogniser.} The cascade reaches 11.9\% CER on GNHK test lines, and 8.1\% content CER on 283 CVL writers never used in training.
+  \item \textbf{Full pages.} On full pages the CER is 16.8\%, and about 43\% of that error comes from finding the lines rather than reading them.
+  \item \textbf{Confidence.} After calibration, 2.2\% (GNHK) and 0.8\% (CVL) of the lines the system does not flag are badly wrong. However, the calibration fitted on GNHK is over-confident on CVL.
+\end{itemize}
+
+End-to-end demonstration on ten answer sheets from a public examination dataset:
+\begin{itemize}
+  \item The batch ran in 24.7 minutes on a laptop CPU with no failures.
+  \item The AI suggested a mark for 85 of 150 short answers. On these, the mean absolute error against the dataset teacher was 0.76 of 2 marks, and 84\% were within one mark.
+  \item Every answer the AI got wrong by one mark or more was flagged for review. However, every question in this batch was routed to review, so this does not show that routing is selective.
+\end{itemize}
+
+\textbf{Limitations.} The recogniser has not yet been measured on the project's own students' handwriting: none of the 5,497 contributed lines has been verified. Reading takes minutes per paper on a CPU, and the demonstration covers one examination and one teacher.
+
+\vspace{6pt}
+\textbf{Keywords:} handwritten text recognition, TrOCR, WiSE-FT, automated grading, large language models, human-in-the-loop, confidence calibration, MERN stack.

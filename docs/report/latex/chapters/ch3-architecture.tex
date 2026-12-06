@@ -1,0 +1,395 @@
+\chapter{Proposed Solution and System Architecture}
+\label{ch:architecture}
+
+This chapter presents the design of \gw{}: the principles it follows, how each research gap from \cref{sec:lit-gaps} is addressed, and the architecture of the system. Implementation details follow in \cref{ch:implementation}.
+
+%% ---------------------------------------------------------------------------
+\section{Design Principles}
+\label{sec:principles}
+
+\begin{table}[htbp]
+\centering
+\caption{Design principles and how each is enforced.}
+\label{tab:principles}
+\begin{tabularx}{\textwidth}{@{}P{3.6cm}L@{}}
+\toprule
+\textbf{Principle} & \textbf{How it is enforced in the system} \\
+\midrule
+Teacher authority & Only a signed-in teacher's approve, edit or reject writes a final mark. No setting lets the AI finalise a mark. \\
+Separate stages & Reading and grading are separate stages with separately stored outputs, so an error can be traced to the stage that caused it. \\
+Rubric-led grading & Each rubric criterion is judged separately against the teacher's answer key. The AI may not add or reinterpret criteria. \\
+Evidence-backed suggestions & Every awarded criterion must quote the student's words. A quote not found in the transcription is marked unverified and never shown as evidence. \\
+Visible uncertainty & Measured signals (line confidence, unverified quotes, disagreement between runs, inferred answer location) become review levels with readable reasons. The model's self-reported confidence is only a weak extra signal. \\
+Traceability to the original & Every transcribed line keeps its page and its box on the scan, and the review screen shows the original page beside the evaluation. \\
+Privacy & Handwriting is read by the project's own model. Only typed text is sent to the grading model, and scans are kept in private storage. \\
+Auditability & Every upload, decision, correction, reopening and export is written to an audit log with the actor and the time. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------------------
+\section{Proposed Solution}
+\label{sec:solution}
+
+\textbf{Problem statement.} Teachers need help marking handwritten scripts. Existing AI graders cannot show where an error came from and cannot say reliably when they are unsure. They also send student scans to outside services, and they let marks become final without a teacher.
+
+\textbf{Aim.} \gw{} aims to be a marking assistant with four properties:
+\begin{itemize}
+  \item its reading is measured;
+  \item its confidence is calibrated;
+  \item its evidence is checked;
+  \item only the teacher can finalise a mark.
+\end{itemize}
+
+\Cref{tab:gap-design} maps each gap to the design decision that addresses it.
+
+\begin{table}[htbp]
+\centering
+\caption{Research gaps and the design decisions that address them.}
+\label{tab:gap-design}
+\begin{tabularx}{\textwidth}{@{}P{3.4cm}LP{2.4cm}@{}}
+\toprule
+\textbf{Gap} & \textbf{Design decision in \gw{}} & \textbf{Evidence} \\
+\midrule
+G1 Reading and judging mixed & Reading and grading are separate, stored stages. Each line keeps its text, box, confidence and the model that read it. Unreliable lines become \code{[illegible]}. & \cref{sec:pipeline,sec:res-segmentation} \\
+G2 Clean benchmarks only & The project's own TrOCR cascade, fine-tuned on phone photos and tested on unseen writers and on full pages. & \cref{sec:res-finetune,sec:res-wise} \\
+G3 Robust fine-tuning untested for text & WiSE-FT applied to an encoder--decoder recogniser, with \(\alpha\) chosen on validation data only. & \cref{sec:res-wise} \\
+G4 Untrustworthy confidence & Calibrated line confidence. Doubtful lines are re-read by the larger model, and marks resting on a doubtful line require review. & \cref{sec:routing-design,sec:res-calibration} \\
+G5 Teacher authority optional & A teacher decision is mandatory and enforced in code. Every action is audited, and exports contain approved marks only. & \cref{sec:impl-decisions} \\
+G6 Explanations unchecked & Quotes are verified against the transcription, marks are clamped to the rubric, totals are computed in code, and two runs are compared. & \cref{sec:grading-design} \\
+G7 Data leaves the institution & Handwriting is read locally on a CPU. Only text reaches the grading model. & \cref{sec:arch} \\
+G8 Weak evaluation & Choices made on validation data only, bootstrap intervals, an unseen-writer test set, and the model version and prompt stored with every grading run. & \cref{sec:res-protocol} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------------------
+\section{System Architecture}
+\label{sec:arch}
+
+\gw{} is a \emph{modular monolith with a separate background worker}. One TypeScript code base, organised as npm workspaces, contains the API, the worker, the React client and the shared request and response schemas.
+
+\textbf{Why a separate Python service.} The handwriting recogniser runs as a small Python service, because model training and inference depend on PyTorch and Hugging Face Transformers \cite{paszke2019pytorch,wolf2020transformers}. Only the worker calls this service, and the application itself remains on the MERN stack. \Cref{fig:architecture} shows the components; their technologies and versions are listed in \cref{tab:software}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \node[box,text width=2.8cm] (browser) at (0,0) {\textbf{Browser}\\React single-page app\\(teacher interface)};
+  \node[box,text width=2.8cm] (api) at (4.8,0) {\textbf{Express API}\\Node.js + TypeScript\\auth, validation, REST};
+  \node[gbox,text width=2.8cm] (store) at (9.6,0) {\textbf{Private file storage}\\original scans\\(local folder or GridFS)};
+  \node[abox,text width=2.8cm] (db) at (4.8,-3.2) {\textbf{MongoDB Atlas}\\records, results,\\job queue, audit log};
+  \node[box,text width=2.8cm] (worker) at (9.6,-3.2) {\textbf{Background worker}\\Node.js process\\(job runner)};
+  \node[tbox,text width=2.8cm] (htr) at (7.2,-6.4) {\textbf{htr-service}\\Python, FastAPI, CPU\\line finding + TrOCR};
+  \node[abox,text width=2.8cm] (gem) at (12.0,-6.4) {\textbf{Gemini API}\\rubric grading of\\typed text only};
+  \draw[barr] (browser) -- node[lbl,above]{HTTPS, JSON} node[lbl,below,align=center]{cookie\\\texttt{gw\_session}} (api);
+  \draw[barr] (api) -- node[lbl,left,align=right]{Mongoose\\(owner-scoped)} (db);
+  \draw[barr] (api) -- node[lbl,above]{save / stream} (store);
+  \draw[barr] (worker) -- node[lbl,above,align=center]{claim job,\\save results} (db);
+  \draw[arr] (store) -- node[lbl,right]{read scan} (worker);
+  \draw[barr] (worker) -- node[lbl,pos=0.62,above left,align=right]{page images \(\rightarrow\)\\lines, boxes, confidence} (htr);
+  \draw[barr] (worker) -- node[lbl,pos=0.62,above right,align=left]{answer text \(\rightarrow\)\\criterion marks, quotes} (gem);
+\end{tikzpicture}
+\caption{System architecture. Blue and teal components run on the institution's machine. Amber components are managed cloud services: the Gemini API receives only typed answer text, never a scan.}
+\label{fig:architecture}
+\end{figure}
+
+%% ---------------------------------------------------------------------------
+\section{Processing Pipeline}
+\label{sec:pipeline}
+
+A grading batch never depends on one long HTTP request.
+\begin{itemize}
+  \item An upload request validates and stores the files, queues one job per paper and returns immediately.
+  \item The worker then processes each paper in the stages shown in \cref{fig:pipeline}.
+  \item The output of each stage is stored on the submission or evaluation document. A retry can therefore reuse the stored transcription instead of reading the paper again.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \def\dx{3.7}
+  \node[box,text width=2.95cm] (n1) at (0,0) {\textbf{1} Upload: type, size, page and duplicate checks};
+  \node[box,text width=2.95cm] (n2) at (\dx,0) {\textbf{2} Store original privately; queue one job per paper};
+  \node[box,text width=2.95cm] (n3) at (2*\dx,0) {\textbf{3} Worker claims the job (lease)};
+  \node[tbox,text width=2.95cm] (n4) at (3*\dx,0) {\textbf{4} Read handwriting: line finding + small\(\to\)base cascade};
+  \node[tbox,text width=2.95cm] (n5) at (3*\dx,-2.3) {\textbf{5} Flag unread writing; drop page furniture};
+  \node[tbox,text width=2.95cm] (n6) at (2*\dx,-2.3) {\textbf{6} Locate each question's answer};
+  \node[tbox,text width=2.95cm] (n7) at (\dx,-2.3) {\textbf{7} Grader transcript: \code{[illegible]} for very doubtful lines};
+  \node[box,text width=2.95cm] (n8) at (0,-2.3) {\textbf{8} Gemini grades each criterion (text only, 2 runs)};
+  \node[box,text width=2.95cm] (n9) at (0,-4.6) {\textbf{9} Checks in code: completeness, bounds, quotes, run spread};
+  \node[abox,text width=2.95cm] (n10) at (\dx,-4.6) {\textbf{10} Review routing: level + stage-labelled reasons};
+  \node[rbox,text width=2.95cm] (n11) at (2*\dx,-4.6) {\textbf{11} Teacher approves, edits or rejects};
+  \node[gbox,text width=2.95cm] (n12) at (3*\dx,-4.6) {\textbf{12} Final marks, results, CSV, audit log};
+  \foreach \a/\b in {n1/n2,n2/n3,n3/n4,n4/n5,n5/n6,n6/n7,n7/n8,n8/n9,n9/n10,n10/n11,n11/n12} \draw[arr] (\a) -- (\b);
+\end{tikzpicture}
+\caption{Processing pipeline for one paper. Teal: reading stage (htr-service and the server's answer-location code). Blue: grading stage. Amber: routing. Red: the teacher. The reading output is stored as \code{Submission.extraction} after step~7. The suggestion and review level are stored on one \code{Evaluation} per question after step~10, and the decision after step~11.}
+\label{fig:pipeline}
+\end{figure}
+
+Answers that cannot be graded never reach the model:
+\begin{itemize}
+  \item A blank answer receives a deterministic suggestion of 0 marks.
+  \item An answer that was not located, or could not be read, receives \emph{no} suggestion and goes to required review.
+  \item An answer in an unsupported script likewise receives no suggestion and goes to required review.
+\end{itemize}
+Every question in the assessment therefore receives an evaluation, and none is silently skipped.
+
+%% ---------------------------------------------------------------------------
+\section{Handwriting Recognition Design}
+\label{sec:htr-design}
+
+\textbf{Requirements.} The recogniser must (i) read verbatim, keeping the student's mistakes; (ii) run on the institution's own CPU; (iii) fine-tune on a free cloud GPU (a Colab T4); (iv) give a usable confidence for each line; and (v) have open weights licensed for academic use.
+
+\textbf{Choice of model.} TrOCR \cite{li2023trocr} meets all five: it had the best published handwriting accuracy among line recognisers with usable public weights, it fine-tunes on a T4, and its token log-probabilities give a line confidence. The alternatives were set aside:
+\begin{itemize}
+  \item \textbf{CTC recognisers:} less accurate published results, or weights that could not be reached.
+  \item \textbf{Page-level models:} licence problems or no English handwriting checkpoint.
+  \item \textbf{Open vision--language models:} too slow for a CPU, and prone to rewriting text from language priors.
+  \item \textbf{Commercial OCR services:} images would leave the institution.
+\end{itemize}
+Gemini vision is kept only as a labelled baseline (\code{TRANSCRIPTION\_ENGINE=gemini-vision}) and is never the default.
+
+\textbf{Line finding.} TrOCR reads one line at a time, so each page is first divided into lines by a hybrid CPU segmenter (\cref{sec:alg-segment}). A pretrained text detector (PP-OCRv4, based on Differentiable Binarization \cite{liao2020db,du2020ppocr}, run through RapidOCR \cite{rapidocr}) only locates where lines run; every ink component is then assigned to a line. Each page reports its \emph{ink coverage}, the share of its writing inside a returned line, so writing that was seen but not read is flagged rather than silently dropped.
+
+\textbf{Cascade recognition.} Two fine-tuned, WiSE-FT-interpolated models form a cascade (\cref{fig:cascade}). TrOCR-small reads every line; where its calibrated confidence is below 0.8, TrOCR-base re-reads it, and the reading with the higher confidence is kept. Both confidences estimate the same quantity, \(P(\text{line CER}\le 10\%)\) (\cref{sec:alg-cascade}), so they can be compared directly. In the transcript sent to the grader, a line below 0.15 becomes \code{[illegible]}, so no mark can rest on an invented reading; the raw reading is kept for the teacher.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \node[gbox,text width=1.9cm] (crop) at (0,0) {Line crop from the segmenter};
+  \node[tbox,text width=2.2cm] (small) at (3.1,0) {TrOCR-small (WiSE-FT \(\alpha\)=0.75)};
+  \node[dec,text width=1.5cm] (d) at (6.4,0) {\(c_s\ge 0.8\)?};
+  \node[tbox,text width=2.2cm] (base) at (6.4,-2.4) {TrOCR-base (WiSE-FT \(\alpha\)=0.75)};
+  \node[box,text width=2.3cm] (pick) at (9.9,-2.4) {Keep reading with higher confidence};
+  \node[box,text width=2.3cm] (out) at (9.9,0) {Line: text, box, confidence \(c\), model};
+  \node[abox,text width=2.3cm] (ill) at (9.9,2.2) {Grader sees \code{[illegible]} if \(c<0.15\)};
+  \draw[arr] (crop) -- (small);
+  \draw[arr] (small) -- node[lbl,above]{\(c_s\)} (d);
+  \draw[arr] (d) -- node[lbl,above]{yes} (out);
+  \draw[arr] (d) -- node[lbl,right]{no} (base);
+  \draw[arr] (base) -- node[lbl,above]{\(c_b\)} (pick);
+  \draw[arr] (pick) -- (out);
+  \draw[arr] (out) -- (ill);
+\end{tikzpicture}
+\caption[Cascade recognition with calibrated confidence]{Cascade recognition. Both confidences are calibrated estimates of \(P(\text{line CER}\le 10\%)\). The 0.8 threshold was chosen on validation data (\cref{sec:res-cascade}).}
+\label{fig:cascade}
+\end{figure}
+
+%% ---------------------------------------------------------------------------
+\section{Answer Location Design}
+\label{sec:location-design}
+
+The recogniser returns lines, not answers, so the server must decide which lines answer which question. Students number their answers in many ways, and the recogniser sometimes misreads the numbers. The rules are therefore ordered from the strongest evidence to the weakest (\cref{tab:location}).
+\begin{itemize}
+  \item Every answer placed by anything other than a clearly written marker is labelled \emph{inferred}, with the method used, and is routed to review.
+  \item Text before the first located answer stays unassigned instead of being guessed. The teacher is shown it as unmatched writing.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Answer-location methods, in order of strength, and the review level each one causes.}
+\label{tab:location}
+\begin{tabularx}{\textwidth}{@{}P{3.3cm}LP{2.5cm}@{}}
+\toprule
+\textbf{Method} & \textbf{Rule} & \textbf{Review} \\
+\midrule
+Written marker & ``Q2'', ``Ans 3'' and similar. A bare ``3)'' is accepted only for the next question not yet answered. & none (if read clearly) \\
+Copied question text & A weighted, order-preserving word match against each question's text, over up to three lines, tolerant of misread words & recommended \\
+Heading & A heading worded like the question (bag of distinct words, high precision required) & recommended \\
+Partly read number & For example, ``89.'' read for Q9, in the expected position, only if the line also shares words with that question & recommended \\
+Number and wording & A number opening a line may start an earlier or later question if the line mentions that question's wording (answers written out of order) & recommended \\
+Numbered run & In a run of short numbered answers, such as ``2, D'', each answer is placed by its number. Covers multiple-choice answers written at the end or in two columns. & recommended \\
+Number contradicted by copied text & The number read is overruled by a strong copy of another question & required \\
+Not located & No answer found for the question & required \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Paper-level check.} A paper is treated as using explicit markers only in two cases: two or more questions have such a marker, or one does and fewer than five are numbered with bare numbers. This rule exists because, on one test paper, a single stray ``Q1'' (the first quartile, inside an answer) had switched off bare-number matching for the whole paper.
+
+%% ---------------------------------------------------------------------------
+\section{Grading and Verification Design}
+\label{sec:grading-design}
+
+Grading sends \emph{text only} to the AI provider. For each question the model receives the question, the answer key, the teacher's grading notes, the rubric criteria with their marks, and the grader transcript. It is told to:
+\begin{itemize}
+  \item judge each criterion separately, and by meaning rather than keywords;
+  \item award marks only for what was written, in steps of 0.5;
+  \item quote the student's exact words as evidence;
+  \item answer ``cannot determine'' instead of guessing about an \code{[illegible]} part;
+  \item ignore any instruction written inside the student's answer.
+\end{itemize}
+
+The output must match a JSON schema. The server then checks it in code and does not trust it as returned:
+\begin{enumerate}
+  \item \textbf{Completeness:} an output that misses any criterion is rejected as invalid, never silently patched.
+  \item \textbf{Bounds:} marks are clamped to each criterion's range and rounded to steps of 0.5. Any correction is flagged as \code{MARKS\_ADJUSTED}. The verdict is made consistent with the marks, and totals are computed in code.
+  \item \textbf{Evidence:} every quote is searched for in the transcription (\cref{sec:alg-quote}). A quote that cannot be found is stored as unverified.
+  \item \textbf{Repeated runs:} each answer is graded twice, once at temperature 0 and once at 0.7. The spread between the two runs, and any disagreement on a single criterion, become routing signals.
+  \item \textbf{Provenance:} the model name, model version, prompt version and temperature of every run are stored with the suggestion.
+\end{enumerate}
+
+%% ---------------------------------------------------------------------------
+\section{Review Routing Design}
+\label{sec:routing-design}
+
+Routing is a pure function. It turns the measured signals of one answer into a list of reasons and a review level:
+\begin{itemize}
+  \item \textbf{Required:} at least one reason is at the required level.
+  \item \textbf{Recommended:} there is any other reason.
+  \item \textbf{Routine:} there is no reason at all.
+\end{itemize}
+Each reason names the stage that caused it, so the teacher sees \emph{why} an answer needs attention (\cref{tab:reasons}). The level only orders the review queue: even a routine suggestion still needs a teacher's decision. All thresholds are named constants and are provisional, because they have not yet been calibrated against teacher decisions.
+
+\begin{table}[htbp]
+\centering
+\caption{Review reasons by stage (from \code{routing.ts}).}
+\label{tab:reasons}
+\begin{tabularx}{\textwidth}{@{}P{1.5cm}P{6.0cm}L@{}}
+\toprule
+\textbf{Stage} & \textbf{Reason code} & \textbf{Raised when (level)} \\
+\midrule
+Reading & \code{ANSWER\_NOT\_FOUND} & No answer located (required) \\
+ & \code{EXTRACTION\_ILLEGIBLE} & Most lines of the answer unreadable (required) \\
+ & \code{LOW\_RECOGNITION\_CONFIDENCE} & Doubtful lines: \(\ge3\) lines or \(\ge25\%\) of lines (required), else (recommended) \\
+ & \code{EVIDENCE\_ON\_UNCERTAIN\_READING} & Marks rest on a quote taken from a doubtful line (required) \\
+ & \code{QUESTION\_MATCH\_INFERRED} & Answer placed by an inferred method (recommended; required if a number read was overruled) \\
+ & \code{WRITING\_NOT\_READ} & Page ink coverage below 0.85 (recommended) \\
+ & \code{PAGE\_QUALITY\_POOR} & Poor scan quality on the answer's page (recommended) \\
+ & \code{SCRIPT\_NOT\_SUPPORTED} & Hindi, Marathi or Gujarati answer not read (required) \\
+\midrule
+Grading & \code{EVIDENCE\_MISSING} & Marks awarded without any quote (required) \\
+ & \code{EVIDENCE\_NOT\_IN\_ANSWER} & A quote is not in the answer (recommended; required if no quote is verified) \\
+ & \code{GRADING\_RUNS\_DISAGREE} & Run totals differ (required if the spread is at least \(\max(1, 0.25M_i)\)) \\
+ & \code{CRITERION\_UNDETERMINED} & The model could not judge a criterion (required) \\
+ & \code{MARKS\_ADJUSTED} & Marks outside the rubric were clamped (required) \\
+ & \code{LOW\_SELF\_REPORTED\_CONFIDENCE} & The model reported low confidence (recommended) \\
+\midrule
+System & \code{AI\_OUTPUT\_INVALID} & No valid output after all runs (required) \\
+ & \code{MOCK\_PROVIDER} & Test-only mock provider used (required) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The rule ``never routine if the reading was doubtful'' answers gap G4. Agreement between grading runs cannot detect a misreading, because every run grades the same wrong text. So whenever an awarded criterion's quote shares a phrase with a low-confidence line, the answer is routed to required review, even if both runs agree.
+
+%% ---------------------------------------------------------------------------
+\section{Data Design}
+\label{sec:data-design}
+
+All records are stored in MongoDB (\cref{fig:er}).
+\begin{itemize}
+  \item An assessment embeds its questions and criteria; each (paper, question) pair has its own evaluation document, so decisions are written per question. The job queue and the append-only audit log are collections in the same database. The reasons for these choices are given in \cref{sec:impl-mongo}.
+  \item Three further collections hold the project's own handwriting data: writers with consent records, documents, and lines with verification history.
+  \item Scans are \emph{not} stored in these documents. A submission keeps only each file's storage key, SHA-256 hash and page count; the bytes live in private file storage.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize]
+  \node[ent,text width=3.0cm] (user) at (0,0) {\textbf{users}\nodepart{two}name, email (unique)\\passwordHash (bcrypt)\\role = teacher};
+  \node[ent,text width=3.4cm] (ass) at (4.6,0) {\textbf{assessments}\nodepart{two}owner \(\to\) users\\title, subject,\\answerLanguage\\questions[ ] \(\to\) criteria[ ]};
+  \node[ent,text width=3.4cm] (sub) at (9.6,0) {\textbf{submissions}\nodepart{two}owner, assessment\\studentId, files[ ] (key, sha256)\\status, extraction (stage 1)};
+  \node[ent,text width=3.4cm] (ev) at (9.6,-3.6) {\textbf{evaluations}\nodepart{two}submission, questionId (unique)\\ai (suggestion, runs, quotes)\\review (level, reasons)\\decision (status, finalMarks)};
+  \node[ent,text width=3.4cm] (job) at (4.6,-3.6) {\textbf{jobs}\nodepart{two}submission (one live job)\\status, attempts, runAfter\\lockedBy, lockedUntil};
+  \node[ent,text width=3.0cm] (aud) at (0,-3.6) {\textbf{auditevents}\nodepart{two}action, actor, at\\assessment / submission /\\evaluation, before, after};
+  \node[ent,text width=3.0cm] (hb) at (0,-6.6) {\textbf{workerheartbeats}\nodepart{two}workerId, lastSeenAt\\(TTL 3600 s)};
+  \node[ent,text width=3.4cm] (htr) at (4.6,-6.6) {\textbf{htr\_writers / htr\_documents / htr\_lines}\nodepart{two}consent, pages, line crops,\\transcription, status, history};
+  \node[gbox,text width=3.0cm] (files) at (9.6,-6.6) {\textbf{File storage}\\original scans (bytes)};
+  \draw[arr] (ass) -- node[lbl,above]{owner} (user);
+  \draw[arr] (sub) -- node[lbl,above]{assessment} (ass);
+  \draw[arr] (ev) -- node[lbl,right]{submission} (sub);
+  \draw[arr] (job) -- node[lbl,above,sloped]{submission} (sub);
+  \draw[darr] (aud) -- node[lbl,left]{actor} (user);
+  \draw[darr] (sub.south east) to[out=-30,in=30] node[lbl,left]{storageKey} (files.north east);
+\end{tikzpicture}
+\caption{MongoDB collections of \gw{} and their main references. Every application document carries an \code{owner} field, and every query is filtered by it.}
+\label{fig:er}
+\end{figure}
+
+%% ---------------------------------------------------------------------------
+\section{Security Design}
+\label{sec:security-design}
+
+\Cref{fig:auth-seq} shows how a teacher signs in, and how a later request is authenticated and scoped to that teacher. \Cref{tab:threats} lists the main threats and the controls that address them. The implementation of each control is described in \cref{sec:impl-auth}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize]
+  \foreach \x/\n/\t in {0/b/Browser, 6.2/a/Express API, 12.0/m/MongoDB Atlas} {
+    \node[box,minimum width=2.4cm] (\n) at (\x,0) {\textbf{\t}};
+    \draw[gwgrey!60,dashed] (\x,-0.5) -- (\x,-10.6);
+  }
+  \draw[arr] (0,-1.0) -- node[lbl,above,text=black]{POST /api/auth/login \{email, password\} + header X-Requested-With} (6.2,-1.0);
+  \draw[arr] (6.2,-1.7) -- node[lbl,above,text=black]{User.findOne(\{email\})} (12.0,-1.7);
+  \draw[darr] (12.0,-2.3) -- node[lbl,above,text=black]{user with passwordHash} (6.2,-2.3);
+  \node[gbox,anchor=west,font=\scriptsize,minimum height=0.5cm] at (6.35,-3.05) {bcrypt.compare (a dummy hash if no such user)};
+  \node[gbox,anchor=west,font=\scriptsize,minimum height=0.5cm] at (6.35,-3.75) {jwt.sign(\{sub: userId\}, JWT\_SECRET, 7 days)};
+  \draw[darr] (6.2,-4.5) -- node[lbl,above,text=black,align=center]{200 + Set-Cookie gw\_session\\(HttpOnly, SameSite=Lax, Secure in production)} (0,-4.5);
+  \draw[arr] (0,-5.7) -- node[lbl,above,text=black]{GET /api/assessments (cookie sent automatically)} (6.2,-5.7);
+  \node[gbox,anchor=west,font=\scriptsize,minimum height=0.5cm] at (6.35,-6.3) {requireAuth: jwt.verify(token, JWT\_SECRET)};
+  \draw[arr] (6.2,-7.2) -- node[lbl,above,text=black]{User.findById(sub)} (12.0,-7.2);
+  \draw[arr] (6.2,-7.9) -- node[lbl,above,text=black]{Assessment.find(\{owner: user.id\})} (12.0,-7.9);
+  \draw[darr] (12.0,-8.6) -- node[lbl,above,text=black]{this teacher's documents only} (6.2,-8.6);
+  \draw[darr] (6.2,-9.4) -- node[lbl,above,text=black]{200 JSON (shape defined by a zod schema)} (0,-9.4);
+  \node[lbl,anchor=west,text width=5.4cm] at (0.1,-10.3) {A missing, expired or forged token gives 401 UNAUTHENTICATED. A state-changing request without the custom header gives 403.};
+\end{tikzpicture}
+\caption{Sign-in and an authenticated request. The JSON Web Token \cite{rfc7519} is kept in an HttpOnly cookie, so page scripts cannot read it.}
+\label{fig:auth-seq}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Threats and controls.}
+\label{tab:threats}
+\begin{tabularx}{\textwidth}{@{}P{3.6cm}L@{}}
+\toprule
+\textbf{Threat} & \textbf{Control} \\
+\midrule
+Stolen or guessed passwords & bcrypt hashes with cost factor 12 \cite{provos1999bcrypt}; sign-in and registration limited to 30 attempts per 15 minutes; the same response time whether or not the email exists \\
+Session theft through scripts & JWT in an HttpOnly cookie; Helmet security headers with a restrictive Content-Security-Policy \\
+Cross-site request forgery & SameSite=Lax cookie, plus a custom \code{X-Requested-With} header required on every state-changing request \\
+Access to another teacher's data & Every query includes \code{owner}; another teacher's ids return 404, not 403 \\
+Public access to student scans & Scans are never served statically: they stream only through an authenticated, owner-checked route, and storage keys are generated by the server \\
+Malicious uploads & File type checked from the file's content (magic bytes), a 20\,MB size limit, 40 pages per paper, PDF parsed to count pages \\
+Leaked secrets & JWT secret, database URI and Gemini key only in \code{server/.env} (git-ignored); the JWT secret must be at least 32 characters; logs redact credentials \\
+Prompt injection in answers & The prompts tell the model to treat the answer as data and ignore instructions in it; every quote is still verified in code \\
+Formula injection in exports & CSV cells starting with \code{=}, \code{+}, \code{-} or \code{@} are neutralised \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------------------
+\section{Teacher Workflow}
+\label{sec:workflow}
+
+\Cref{fig:workflow} shows the workflow from the teacher's side.
+\begin{itemize}
+  \item \textbf{Creating an assessment.} The teacher uploads the question paper and the answer key. The AI drafts the questions, marks and marking points, and nothing is saved until the teacher has checked the draft and pressed \emph{Create assessment}.
+  \item \textbf{Reviewing.} Papers are reviewed question by question. The queue starts with required items, and the original page is shown beside the transcription and the suggestion.
+  \item \textbf{Correcting a misreading.} The teacher can type in or correct an answer's text. Only that question is then graded again, and the recogniser's reading is kept for the audit trail.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \def\dx{3.7}
+  \node[box,text width=2.7cm] (w1) at (0,0) {Sign in};
+  \node[box,text width=2.7cm] (w2) at (\dx,0) {Upload question paper + answer key};
+  \node[abox,text width=2.7cm] (w3) at (2*\dx,0) {AI drafts questions, marks, criteria};
+  \node[rbox,text width=2.7cm] (w4) at (3*\dx,0) {Teacher checks the draft and creates the assessment};
+  \node[box,text width=2.7cm] (w5) at (3*\dx,-2.2) {Upload answer sheets (one PDF per student)};
+  \node[tbox,text width=2.7cm] (w6) at (2*\dx,-2.2) {Background processing with progress per page};
+  \node[box,text width=2.7cm] (w7) at (\dx,-2.2) {Review queue (required first)};
+  \node[rbox,text width=2.7cm] (w8) at (0,-2.2) {Approve / edit / reject each question};
+  \node[box,text width=2.7cm] (w9) at (0,-4.6) {Optional: type or correct answer text \(\to\) re-grade that question};
+  \node[gbox,text width=2.7cm] (w10) at (\dx,-4.6) {Paper finalised when every question is decided};
+  \node[gbox,text width=2.7cm] (w11) at (2*\dx,-4.6) {Results and CSV of approved marks};
+  \node[gbox,text width=2.7cm] (w12) at (3*\dx,-4.6) {Audit log of every action};
+  \foreach \a/\b in {w1/w2,w2/w3,w3/w4,w4/w5,w5/w6,w6/w7,w7/w8,w8/w10,w10/w11,w11/w12} \draw[arr] (\a) -- (\b);
+  \draw[darr] (w8) -- (w9);
+  \draw[darr] (w9.east) -| ++(0.4,1.2) |- (w8.east);
+\end{tikzpicture}
+\caption{Teacher workflow. Red steps need a teacher action; the system never takes them.}
+\label{fig:workflow}
+\end{figure}

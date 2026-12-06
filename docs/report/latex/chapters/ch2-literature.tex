@@ -1,0 +1,487 @@
+\chapter{Literature Survey}
+\label{ch:literature}
+
+%% ---------------------------------------------------------------------------
+\section{Introduction}
+\label{sec:lit-intro}
+
+\gw{} draws on two research areas:
+\begin{itemize}
+  \item \textbf{Handwritten text recognition (HTR):} converting a photographed or scanned page of handwriting into text a computer can process.
+  \item \textbf{Automated grading with large language models:} judging a student's answer against a question, an answer key and a rubric.
+\end{itemize}
+Most published work treats these areas separately:
+\begin{itemize}
+  \item Grading studies often send the whole scanned page to one commercial multimodal model, so a wrong mark cannot be traced to either a reading error or a judging error.
+  \item Recognition studies usually report accuracy on clean benchmark lines, not on real examination pages written by unseen students.
+\end{itemize}
+
+\textbf{Selection criteria.} Six papers were selected. Each had to meet three criteria:
+\begin{enumerate}
+  \item Published in 2021 or later, in a peer-reviewed venue or as a preprint from an established research group.
+  \item Directly about one stage of the \gw{} pipeline: reading handwriting, adapting a pretrained model without losing robustness, or grading answers with AI.
+  \item Reports measured results, so that its strengths and flaws can be judged on evidence rather than on claims.
+\end{enumerate}
+
+\textbf{Review template.} Each paper is reviewed under the same headings: aim and method, data and results, limitations stated by its authors, further flaws we identified, and relevance to \gw{}. The authors' own limitations are kept separate from our analysis. \Cref{sec:lit-compare} compares the papers, and \cref{sec:lit-gaps} lists the research gaps they leave open.
+
+%% ---------------------------------------------------------------------------
+\section{Paper 1: TrOCR, a Transformer that Reads Lines of Text}
+\label{sec:lit-trocr}
+
+\textbf{Reference.} M.~Li et al., AAAI 2023 \cite{li2023trocr}.
+
+\textbf{Summary.} TrOCR joins a pretrained image transformer to a pretrained text transformer. It reads handwritten lines more accurately than earlier convolutional and recurrent systems, without a separate language model. \gw{} uses TrOCR-small and TrOCR-base as its starting models.
+
+\subsection{Aim and method}
+\textbf{Aim.} Build an end-to-end text recogniser entirely from pretrained transformers, replacing the convolutional feature extractor and the external language model of earlier OCR systems.
+
+\textbf{Method.}
+\begin{itemize}
+  \item \textbf{Encoder:} a vision transformer (DeiT or BEiT). It resizes a line image to \(384\times384\) pixels and splits it into \(16\times16\) patches.
+  \item \textbf{Decoder:} a text transformer initialised from RoBERTa or MiniLM. It generates word pieces and is decoded with beam search.
+  \item \textbf{Pre-training, stage 1:} 684 million printed text lines taken from about 2 million digital PDF pages.
+  \item \textbf{Pre-training, stage 2:} 17.9 million synthetic handwritten lines rendered in 5,427 handwriting fonts, plus printed and scene-text sets.
+  \item \textbf{Fine-tuning:} on each benchmark, with augmentation (rotation, blur, dilation, erosion, downscaling, underlining).
+\end{itemize}
+
+\subsection{Data and results}
+Handwriting was evaluated on one dataset only: the IAM database \cite{marti2002iam}. It has 6,161 training, 966 validation and 2,915 test lines, and accuracy was measured as case-sensitive character error rate. TrOCR-large's 2.89\% was the best result among methods trained only on synthetic data and IAM (\cref{tab:lit-trocr}).
+
+\begin{table}[htbp]
+\centering
+\caption{TrOCR handwriting results on the IAM test set, as reported in \cite{li2023trocr}.}
+\label{tab:lit-trocr}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Parameters} & \textbf{IAM test CER} & \textbf{Speed (lines/s)} \\
+\midrule
+TrOCR-small & 62\,M & 4.22\% & 8.37 \\
+TrOCR-base & 334\,M & 3.42\% & 4.60 \\
+TrOCR-large & 558\,M & 2.89\% & 4.37 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations stated by the authors}
+\begin{itemize}
+  \item The paper covers the recognition of a single line only. The authors ``leave text detection as the future work''.
+  \item Results are weaker on one scene-text set (IIIT5K).
+\end{itemize}
+
+\subsection{Flaws and gaps we identified}
+\begin{enumerate}
+  \item \textbf{Line-level only.} The model reads a line that has already been cut out. Finding the lines on a real page is outside the study, so the reported CER excludes the layout errors that real answer sheets produce.
+  \item \textbf{One clean benchmark.} All handwriting results come from IAM: scanned forms of copied text, written under controlled conditions. There is no cross-dataset test, and no test on phone photos, on unseen writers from another source, or on examination pages.
+  \item \textbf{The gap is large in practice.} In our own measurement (\cref{sec:res-finetune}), the public TrOCR-base model scored 31.8\% CER on GNHK phone photos, against 3.42\% on IAM in the paper.
+  \item \textbf{No measure of trust.} The paper reports no confidence score and no calibration analysis, so a user cannot tell a reliable line from a doubtful one.
+  \item \textbf{Comparisons are not like for like.} Several baselines were trained on different data, including private data or an external language model, so the ranking is indicative rather than controlled.
+  \item \textbf{Costly to reproduce.} Pre-training used 32 V100 GPUs and hundreds of millions of synthetic lines. A student project can only fine-tune the released models.
+\end{enumerate}
+
+\subsection{Relevance to \gw{}}
+\gw{} adopts TrOCR. It also has to supply what the paper leaves open: reading full pages, testing on unseen writers, and a confidence score that can be trusted.
+
+%% ---------------------------------------------------------------------------
+\section{Paper 2: WiSE-FT, Fine-Tuning without Losing Robustness}
+\label{sec:lit-wiseft}
+
+\textbf{Reference.} M.~Wortsman et al., CVPR 2022 \cite{wortsman2022wiseft}.
+
+\textbf{Summary.} Averaging the weights of a pretrained model with those of its fine-tuned copy recovers most of the robustness that ordinary fine-tuning destroys. It costs nothing extra in training or inference. \gw{} uses the idea to stop its handwriting model from over-specialising.
+
+\subsection{Aim and method}
+\textbf{Aim.} Fine-tune large pretrained models such as CLIP for a target task without lowering their accuracy on shifted data, meaning data that looks different from the training set.
+
+\textbf{Method.} Fine-tune the model as usual. Then build a new model whose weights mix the original weights \(\theta_0\) and the fine-tuned weights \(\theta_1\):
+\begin{equation}
+  \theta_{\text{WiSE}}(\alpha) = (1-\alpha)\,\theta_0 + \alpha\,\theta_1, \qquad 0\le\alpha\le 1.
+  \label{eq:wiseft-lit}
+\end{equation}
+\begin{itemize}
+  \item The authors recommend \(\alpha=0.5\) when nothing else is known.
+  \item Trying other values of \(\alpha\) needs no retraining.
+  \item The two models must share the same architecture and starting point.
+\end{itemize}
+
+\subsection{Data and results}
+The main tests used CLIP ViT-L/14@336px on ImageNet and five shifted versions of it: ImageNet-V2, ImageNet-R, ImageNet-Sketch, ObjectNet and ImageNet-A.
+\begin{itemize}
+  \item Standard fine-tuning raised ImageNet accuracy but lowered accuracy on the shifted sets by 4.8 points. WiSE-FT improved both (\cref{tab:lit-wiseft}).
+  \item The abstract reports gains of 4 to 6 points under distribution shift over prior work, and of 2 to 23 points on six further shifts.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{WiSE-FT main result (CLIP ViT-L/14@336px), as reported in \cite{wortsman2022wiseft}.}
+\label{tab:lit-wiseft}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Model} & \textbf{ImageNet accuracy} & \textbf{Average over 5 shifts} \\
+\midrule
+Zero-shot (no fine-tuning) & 76.6\% & 73.4\% \\
+Standard end-to-end fine-tuning & 86.2\% & 68.6\% \\
+WiSE-FT, \(\alpha=0.5\) & 86.8\% & 76.9\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations stated by the authors}
+\begin{itemize}
+  \item ``Our investigation here is limited to image classification.'' Object detection and natural language processing are left to future work.
+  \item Choosing the best \(\alpha\) for a given target is left open.
+  \item The method is ``only possible for a pre-trained model capable of zero-shot inference''.
+\end{itemize}
+
+\subsection{Flaws and gaps we identified}
+\begin{enumerate}
+  \item \textbf{Never tested on text generation.} Every model is an image classifier. Encoder--decoder models that generate text, such as TrOCR, were not tested, so transfer to handwriting recognition is an assumption.
+  \item \textbf{A different metric from OCR.} All results are top-1 accuracy. Nothing shows how weight mixing affects character or word error rates.
+  \item \textbf{\(\alpha\) tuned on the test data.} The ``optimal \(\alpha\)'' rows pick the value that maximises each evaluation column itself. No separate validation set is described, so those rows are optimistic.
+  \item \textbf{Most of the free gain belongs to CLIP.} In the appendix, \(\alpha=0.5\) lowered ImageNet accuracy for other models:
+    \begin{itemize}
+      \item ALIGN: 88.2\% to 86.3\%;
+      \item a JFT-pretrained ViT-H: 85.4\% to 82.9\%;
+      \item BASIC-M: 86.2\% to 85.6\%.
+    \end{itemize}
+  \item \textbf{No calibration study.} Mixing weights changes how confident the model is, but calibration was not measured.
+  \item \textbf{Single runs.} The tables give no repeated seeds or confidence intervals, so small differences may be noise.
+\end{enumerate}
+
+\subsection{Relevance to \gw{}}
+\gw{} applies WiSE-FT to an encoder--decoder handwriting model. It chooses \(\alpha\) on validation data only, measures the effect in CER, and tests on writers from a different dataset. This is the transfer to language tasks that the authors themselves name as future work.
+
+%% ---------------------------------------------------------------------------
+\section{Paper 3: AI Grading of a Real Handwritten Thermodynamics Examination}
+\label{sec:lit-kortemeyer}
+
+\textbf{Reference.} G.~Kortemeyer, J.~N\"ohl and D.~Onishchuk, Phys.\ Rev.\ Phys.\ Educ.\ Res.\ 2024 \cite{kortemeyer2024thermo}.
+
+\textbf{Summary.} On a real high-stakes examination at ETH Zurich, AI grades agreed only moderately with the teaching assistants (TAs): \(R^2\) was 0.43 to 0.58 on Problem 1. The authors found that converting handwriting to text was ``the greatest challenge''.
+
+\subsection{Aim and method}
+\textbf{Aim.} Test whether four AI-assisted workflows can grade handwritten solutions in a real high-stakes examination, and find what practical problems arise.
+
+\textbf{Method.}
+\begin{itemize}
+  \item \textbf{Examination:} thermodynamics for engineers. 252 of 434 students consented. There were four multi-part problems, with handwritten derivations in permanent pen.
+  \item \textbf{Transcription:} MathPix converted the handwriting to LaTeX, and GPT-4V described the parts MathPix could not read. A second route used GPT-4V alone on whole pages.
+  \item \textbf{Grading:} GPT-4-32k, run 10 times per answer. The standard deviation across the runs served as the confidence measure.
+  \item \textbf{Ground truth:} the points awarded by the TAs.
+\end{itemize}
+
+\subsection{Data and results}
+\Cref{tab:lit-kortemeyer} gives the agreement of each workflow with the TAs.
+\begin{itemize}
+  \item When only the most confident half of the examinations was AI-graded, \(R^2\) rose to about 0.7. The authors still call this ``unacceptable for high-stakes exams''.
+  \item For pass or fail, precision was 0.95 but recall only 0.50. The AI ``missed more than half of the actually passing grades''.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Agreement of the four workflows with teaching-assistant grades, as reported in \cite{kortemeyer2024thermo}.}
+\label{tab:lit-kortemeyer}
+\begin{tabularx}{\textwidth}{@{}lLLr@{}}
+\toprule
+\textbf{Workflow} & \textbf{How the AI graded} & \textbf{Data used} & \textbf{\(R^2\) with TAs} \\
+\midrule
+WF1 & Fine rubric, item by item & 252 students, Problem 1 & 0.58 \\
+WF2 & One score per part & 252 students, Problem 1 & 0.56 \\
+WF2 & One score per part, all four problems & 252 students, whole examination & 0.46 \\
+WF3 & One score per whole problem & 252 students, Problem 1 & 0.43 \\
+WF4 & Per part, GPT-4V-only transcription & 20 students & no overall value \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Limitations stated by the authors}
+\begin{itemize}
+  \item Results are specific to one examination, rubric and prompt set, ``so only limited generalizability can be claimed''.
+  \item Fine rubrics caused ``bookkeeping errors''.
+  \item Hand-drawn diagrams were graded less reliably than derivations.
+  \item Failing examinations still need human grading.
+\end{itemize}
+
+\subsection{Flaws and gaps we identified}
+\begin{enumerate}
+  \item \textbf{Reading error is never measured.} The authors call transcription the greatest challenge, yet report no transcription accuracy. Reading and grading errors are mixed inside one \(R^2\), so neither can be fixed on its own.
+  \item \textbf{Confidence ignores misreading.} Workflows 1 to 3 transcribed each page once and then graded it ten times. A page misread the same way every time still looks consistent, so the confidence can be high and wrong.
+  \item \textbf{The workflows were not compared on equal data.} WF1 and WF3 cover only Problem 1, and WF4 covers only 20 students, so the ranking is uncertain.
+  \item \textbf{No human-to-human baseline.} Each problem was marked by two TAs, but their agreement is not reported. \(R^2=0.58\) therefore cannot be judged against how consistently humans agree.
+  \item \textbf{Thresholds chosen after seeing the results.} The confidence cut-offs and the AI pass mark were set on the same 252 examinations on which they were evaluated.
+  \item \textbf{\(R^2\) hides bias.} \(R^2\) measures correlation, not agreement. The paper notes that the AI grades more leniently but does not quantify it.
+  \item \textbf{Privacy handled only for the study.} Names were redacted and pseudonyms used because MathPix ``was likely processing in the United States''. The authors note that this step ``would not be present in production use''.
+\end{enumerate}
+
+\subsection{Relevance to \gw{}}
+The study shows three things:
+\begin{itemize}
+  \item the reading step must be measured separately;
+  \item confidence must cover reading, not only grading;
+  \item every result needs a teacher check.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Paper 4: GPT-4 Grading of Handwritten University Mathematics}
+\label{sec:lit-liu}
+
+\textbf{Reference.} T.~Liu et al., arXiv preprint 2024 \cite{liu2024handwritten}.
+
+\textbf{Summary.} With rubrics, GPT-4 matched human grades on only 59\% to 62\% of answers on average, which the authors judge ``not acceptable for high-stakes summative assessments''. A confidence filter let 83\% of grades through, but some of those were confidently wrong.
+
+\subsection{Aim and method}
+\textbf{Aim.} Evaluate how well a pretrained GPT-4 grades semi-open handwritten answers in a university mathematics examination, and whether a confidence measure can decide which grades need a human.
+
+\textbf{Method.}
+\begin{itemize}
+  \item \textbf{Examination:} a first-year mock examination in German at ETH Zurich, covering integrals, Taylor series, optimisation, differential equations and complex numbers, for up to 21 points.
+  \item \textbf{Transcription:} answer boxes were cut out and read by Mathpix or GPT-4V, or whole pages were read by GPT-4V.
+  \item \textbf{Grading:} GPT-4 judged each rubric item yes or no, using the original or an itemised rubric. Each answer was graded five times at temperature 0.7.
+  \item \textbf{Confidence:} the standard deviation \(\sigma\) of the five scores. A grade was kept as reliable only if the scores agreed closely. The rest go to human graders.
+\end{itemize}
+
+\subsection{Data and results}
+105 students sat the mock examination and 54 consented. Most scored 4 to 8 of 21 points. Where the data was sufficient, the filter expressed confidence in a wrong grade in ``about a quarter of the grading instances'' (average false-positive rate 0.27). \Cref{tab:lit-liu} gives the main figures.
+
+\begin{table}[htbp]
+\centering
+\caption{Main results of GPT-4 grading of handwritten mathematics, as reported in \cite{liu2024handwritten}.}
+\label{tab:lit-liu}
+\begin{tabularx}{\textwidth}{@{}Lr@{}}
+\toprule
+\textbf{Measure} & \textbf{Result} \\
+\midrule
+Grading accuracy with the original rubric (average) & 0.59 to 0.62 \\
+Grades the \(\sigma\)-filter marked as reliable (average) & 83\% \\
+Grades marked reliable that were in fact wrong (false-positive rate, by problem) & 7\% to 41\% \\
+Unrecognised answers, Problem 1: cut-out boxes (GPT-4V, \(T=0\)) vs whole pages & 67\% vs 6\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Limitations stated by the authors}
+\begin{itemize}
+  \item ``The exam for data collection was not mandatory'', so effort was low and zero grades were frequent.
+  \item The effect of temperature was not fully explored.
+  \item The prompts were in English while the examination was in German.
+  \item The grading rules ``need to be more carefully crafted''.
+\end{itemize}
+
+\subsection{Flaws and gaps we identified}
+\begin{enumerate}
+  \item \textbf{Easy cases inflate accuracy.} Three problems had more than 90\% zero grades (93\%, 95\% and 94\%). Blank or near-blank answers are easy to mark, and no ``always give zero'' baseline is reported.
+  \item \textbf{Reading failures were removed, not measured.} Unrecognised answers ``were discarded from the analysis'', so the hardest cases are excluded. Answers that were misread but still produced text stay hidden inside the grading errors.
+  \item \textbf{Confidence from five samples is weak.} The \(\sigma\)-filter was confidently wrong in about one grade in four. Agreement between runs is not the same as being correct.
+  \item \textbf{The abstract overstates the result.} It calls GPT-4 ``surprisingly reliable and cost-effective''. The body, however, says the accuracy is not acceptable for high-stakes use, and no costs are reported.
+  \item \textbf{No held-out data.} Rubric wording and workflows were developed and evaluated on the same 54 students.
+  \item \textbf{Privacy not addressed.} Scans were sent to Mathpix and OpenAI services without any discussion of data protection.
+  \item \textbf{Not peer reviewed.} The paper exists as a single arXiv version.
+\end{enumerate}
+
+\subsection{Relevance to \gw{}}
+\begin{itemize}
+  \item The study confirms that reading must be measured, not discarded.
+  \item It shows that agreement between repeated runs is not a reliable confidence measure on its own.
+  \item Its own conclusion, that grades need human verification, is the rule \gw{} enforces.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Paper 5: GPT-4o Grading of Handwritten Probability Examinations}
+\label{sec:lit-caraeni}
+
+\textbf{Reference.} A.~Caraeni, A.~Scarlatos and A.~Lan, LAK 2025 \cite{caraeni2025gpt4}.
+
+\textbf{Summary.} Even when given the correct answer and the rubric, GPT-4o matched the human score on only 46.7\% of answers and was off by 7.66\% of the marks on average. The authors conclude that accuracy is ``still too low for real-world settings''.
+
+\subsection{Aim and method}
+\textbf{Aim.} A first exploration of how well GPT-4o scores handwritten examination answers when it reads the scanned page directly, and of how much extra context in the prompt helps.
+
+\textbf{Method.}
+\begin{itemize}
+  \item \textbf{Model:} OpenAI GPT-4o, given a scanned image of the page for one question at a time, with no separate transcription step.
+  \item \textbf{Three prompt conditions:}
+    \begin{itemize}
+      \item N: the response only;
+      \item C: the response plus the correct answer;
+      \item CR: the response plus the correct answer and the rubric.
+    \end{itemize}
+  \item \textbf{Ground truth:} ``each question was scored by a single grader using rubrics they wrote''.
+\end{itemize}
+
+\subsection{Data and results}
+The data came from a 120-minute probability theory final at a US university: 18 consenting students, 5 questions of 3 sub-parts each, giving 90 question-level samples. Scores are normalised to the range 0 to 1 (\cref{tab:lit-caraeni}).
+\begin{itemize}
+  \item Without context, the model was too generous. With only the answer, it was too harsh.
+  \item It gave ``full marks for faulty solutions'' on a Chebyshev's inequality question, and struggled to judge written justifications.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{GPT-4o grading results by prompt condition, as reported in \cite{caraeni2025gpt4}. The human grader's mean score is 0.899.}
+\label{tab:lit-caraeni}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Prompt} & \textbf{MAE} & \textbf{Accuracy} & \textbf{Correlation} & \textbf{Mean AI score} \\
+\midrule
+N: response only & 0.094 & 0.422 & 0.278 & 0.976 \\
+C: + correct answer & 0.099 & 0.433 & 0.550 & 0.850 \\
+CR: + answer and rubric & 0.077 & 0.467 & 0.617 & 0.881 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations stated by the authors}
+\begin{itemize}
+  \item They call the work ``a preliminary exploration''.
+  \item They say researchers should next assess sub-tasks ``such as transcribing or reasoning over solutions'' separately.
+  \item They suggest the model could defer when it cannot read a solution, but do not test this.
+\end{itemize}
+
+\subsection{Flaws and gaps we identified}
+\begin{enumerate}
+  \item \textbf{A very small sample.} 18 students and 90 samples from one course. No confidence intervals or significance tests are given, so the differences between prompts may be noise.
+  \item \textbf{One grader and no human baseline.} The claim that GPT-4o is ``significantly lower'' than human graders is never measured against how often two humans agree.
+  \item \textbf{Reading and judging are mixed.} The image goes straight to GPT-4o. When a grade is wrong, the paper cannot say whether the handwriting was misread or the reasoning misjudged.
+  \item \textbf{Accuracy is not defined.} The headline metric is never defined, and scores are combined at question level, which can hide errors in individual sub-parts.
+  \item \textbf{Not reproducible.} No model snapshot date, temperature or full prompt text is given, and the hosted model changes over time.
+  \item \textbf{No confidence and no review workflow.} The system cannot flag doubtful grades, and no human-in-the-loop design is evaluated.
+  \item \textbf{Privacy not discussed.} Students consented through an ethics-approved process, but sending examination scans to a commercial API is not examined.
+\end{enumerate}
+
+\subsection{Relevance to \gw{}}
+The paper's own future work is built into the design of \gw{}: transcription is separated from grading, and unreadable answers are deferred to the teacher.
+
+%% ---------------------------------------------------------------------------
+\section{Paper 6: Pensieve Grader, a Deployed Grading Platform}
+\label{sec:lit-pensieve}
+
+\textbf{Reference.} Y.~Yang, M.~Kim, M.~Rondinelli and K.~Shao, arXiv preprint 2025 \cite{yang2025pensieve}.
+
+\textbf{Summary.} Pensieve Grader is the existing system closest to \gw{}. It combines LLM transcription, rubric grading, confidence levels and an instructor review screen. Its authors report 65\% average time savings and 95.4\% accuracy on high-confidence grades, but much of the evidence cannot be checked.
+
+\subsection{Aim and method}
+\textbf{Aim.} Present a ready-to-use platform covering the whole grading process for handwritten STEM answers, ``from scanned student submissions to final feedback'', with a human in the loop.
+
+\textbf{Method.}
+\begin{itemize}
+  \item \textbf{Intake:} bulk upload of scans, matched to students by reading their handwritten names.
+  \item \textbf{Transcription:} ``OCR and language models'' convert answers to text. Each answer is labelled high or low confidence ``based on model certainty''.
+  \item \textbf{Rubric grading:} an LLM applies the rubric. Instructors correct a few examples, and the system turns those corrections into ``grading wisdoms'' for the rest.
+  \item \textbf{Confidence and review:} each grade is labelled high, medium or low confidence. The review screen shows the scan, the transcription, the AI grade and its explanation side by side.
+  \item \textbf{Models:} not named anywhere in the paper.
+\end{itemize}
+
+\subsection{Data and results}
+\begin{itemize}
+  \item \textbf{Deployment:} more than 20 institutions, with more than 300,000 student responses graded.
+  \item \textbf{Accuracy of high-confidence grades} against instructor grades: 95.4\% overall. By subject: Computer Science 95.8\%, Mathematics 93.5\%, Physics 94.5\%, Chemistry 97.5\%.
+  \item \textbf{Time saved:} 65\% on average, ranging from 40\% to 80\% across real assignments.
+\end{itemize}
+
+\subsection{Limitations stated by the authors}
+\begin{itemize}
+  \item There is no limitations section.
+  \item The paper notes that savings depend on ``the quality of the rubric, the clarity of student responses, and the domain''.
+  \item The analysis covers free-form answers only.
+\end{itemize}
+
+\subsection{Flaws and gaps we identified}
+\begin{enumerate}
+  \item \textbf{Conflict of interest.} All four authors work for the company that makes the product and evaluate it on their own customers' data. There is no independent evaluation, and the paper has not been peer reviewed.
+  \item \textbf{Not reproducible.} The models, prompts, code and data are not released or even named.
+  \item \textbf{Only the easy half is reported.} Accuracy is given only for high-confidence grades. The share of grades that are high-confidence, and the accuracy of the rest, are not reported, so the overall error rate is unknown.
+  \item \textbf{The ground truth may be circular.} If instructors gave their grades after seeing the AI's suggestion, ``agreement'' partly measures agreement with the AI itself. The paper does not say.
+  \item \textbf{Reading accuracy is never measured.} Transcription errors are not reported separately, and the method behind the confidence labels is neither described nor calibrated.
+  \item \textbf{Human review is optional.} For homework, instructors ``may choose to rely entirely on the AI grader''. Manual confirmation is a setting, not a rule, and no audit trail of who approved what is described.
+  \item \textbf{Time savings are estimated.} The 65\% figure comes from a formula based on user-reported or observed times, not from a controlled timing study.
+  \item \textbf{Privacy not discussed.} Student scans go to unnamed model providers, with no statement of where data is processed or kept.
+\end{enumerate}
+
+\subsection{Relevance to \gw{}}
+Pensieve shows that there is demand for the product idea. \gw{} differs where Pensieve is weakest:
+\begin{itemize}
+  \item open and measured handwriting recognition;
+  \item local processing of scans;
+  \item calibrated confidence;
+  \item a teacher decision required for every mark.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Comparative Analysis}
+\label{sec:lit-compare}
+
+The papers fall into two groups:
+\begin{itemize}
+  \item \textbf{The two model papers} are measured carefully, but only on a clean handwriting benchmark or on images that are not text.
+  \item \textbf{The four grading papers} measure grades but never measure reading.
+\end{itemize}
+\Cref{tab:lit-summary} summarises the six papers. \Cref{tab:lit-safeguards} checks the four grading systems against the safeguards a teacher would need, with \gw{} shown for comparison.
+
+\begin{table}[htbp]
+\centering
+\caption{Summary of the six reviewed papers.}
+\label{tab:lit-summary}
+\begin{tabularx}{\textwidth}{@{}P{2.5cm}P{2.0cm}P{2.6cm}LL@{}}
+\toprule
+\textbf{Paper} & \textbf{Pipeline stage} & \textbf{Data} & \textbf{Key result} & \textbf{Main flaw} \\
+\midrule
+TrOCR \cite{li2023trocr} & Reading single lines & IAM, 2,915 test lines & CER 3.42\% (base), 2.89\% (large) & One clean benchmark; line level only; no confidence \\
+WiSE-FT \cite{wortsman2022wiseft} & Robust fine-tuning & CLIP on ImageNet and 5 shifted sets & Shifted-data accuracy 68.6\% \(\to\) 76.9\% vs standard fine-tuning & Image classification only; best \(\alpha\) picked on test sets \\
+Kortemeyer et al.\ \cite{kortemeyer2024thermo} & Transcribe and grade & 252 students, thermodynamics & \(R^2\) 0.43--0.58 against TAs & Reading error not measured; confidence blind to misreading \\
+Liu et al.\ \cite{liu2024handwritten} & Transcribe, grade, filter & 54 students, mathematics mock examination & Accuracy 0.59--0.62; filter false positives 7--41\% & Unreadable answers discarded; voluntary, low-stakes examination \\
+Caraeni et al.\ \cite{caraeni2025gpt4} & Grade directly from the image & 18 students, probability examination & 46.7\% exact; mean error 7.66\% of marks & Tiny sample; one grader; reading and judging mixed \\
+Pensieve \cite{yang2025pensieve} & Full platform & 300,000+ responses, 20+ institutions & 95.4\% on high-confidence grades; 65\% time saved & Vendor self-evaluation; models unnamed; review optional \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Safeguards in the four grading systems and in \gw{}.}
+\label{tab:lit-safeguards}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}P{2.3cm}CCCCCC@{}}
+\toprule
+\textbf{System} & \textbf{Reading accuracy measured} & \textbf{Confidence score} & \textbf{Confidence calibrated} & \textbf{Teacher decides every mark} & \textbf{AI evidence checked} & \textbf{Scans stay local} \\
+\midrule
+Kortemeyer \cite{kortemeyer2024thermo} & No & Yes (spread of 10 runs) & No & No & No & Partly (pseudonyms) \\
+Liu \cite{liu2024handwritten} & No (failures discarded) & Yes (spread of 5 runs) & No & No (83\% auto-accepted) & No & No \\
+Caraeni \cite{caraeni2025gpt4} & No & No & No & No & No & No \\
+Pensieve \cite{yang2025pensieve} & No & Yes (high, medium, low) & Not described & Optional & Not described & Not stated \\
+\midrule
+\textbf{\gw{}} & Yes (CER on three test sets) & Yes (per line and per answer) & Yes (reading confidence) & Yes (enforced in code) & Yes (quotes verified) & Yes (only typed text leaves) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------------------
+\section{Research Gaps Identified}
+\label{sec:lit-gaps}
+
+Eight gaps were found across the six papers. G1 to G4 are technical; G5 to G8 concern trust, privacy and the quality of evidence.
+\begin{enumerate}[label=\textbf{G\arabic*.}]
+  \item \textbf{Reading and judging are not separated.} None of the four grading studies reports a transcription error rate \cite{kortemeyer2024thermo,liu2024handwritten,caraeni2025gpt4,yang2025pensieve}. Liu et al.\ discard unreadable answers, and Caraeni et al.\ send the image straight to the model.
+  \item \textbf{Handwriting models are proven only on clean benchmarks.} TrOCR's handwriting results come from one scanned dataset, on lines that were already cut out \cite{li2023trocr}.
+  \item \textbf{Robust fine-tuning is untested for text recognition.} WiSE-FT was shown only for image classifiers, and its authors name language tasks as future work \cite{wortsman2022wiseft}.
+  \item \textbf{Confidence scores are not trustworthy.} The spread of repeated grading runs misses a page that is misread the same way every time, and it was confidently wrong in about a quarter of cases \cite{liu2024handwritten}. Pensieve's confidence levels are undisclosed, and TrOCR gives none. No paper measures calibration.
+  \item \textbf{The teacher's authority is optional.} Studies propose letting the AI grade its most confident share without review \cite{kortemeyer2024thermo,liu2024handwritten}, and a platform allows instructors to rely entirely on the AI \cite{yang2025pensieve}. None describes an audit trail of who approved each mark.
+  \item \textbf{AI explanations are not checked.} Models give reasons for their marks, but no paper verifies that a reason refers to something the student actually wrote.
+  \item \textbf{Student data leaves the institution.} Examination scans were sent to Mathpix, OpenAI or unnamed providers. Only one study addresses privacy, and only for the research period \cite{kortemeyer2024thermo}.
+  \item \textbf{Evaluation practice is weak.}
+    \begin{itemize}
+      \item Samples are small: 18 and 54 students, each from one course.
+      \item The ground truth comes from one grader, or from TAs whose agreement is not reported.
+      \item Settings were tuned on the same data on which they were tested.
+      \item Closed models are not versioned, so the results cannot be repeated.
+    \end{itemize}
+\end{enumerate}
+
+%% ---------------------------------------------------------------------------
+\section{Summary}
+\label{sec:lit-summary}
+
+\begin{itemize}
+  \item \textbf{Starting point.} TrOCR gives a strong starting recogniser, and WiSE-FT offers a cheap way to fine-tune it without losing robustness. Neither has been tested on real, full-page student handwriting.
+  \item \textbf{The grading studies.} All four agree that AI grades need human verification, but none measures reading separately from judging. Their confidence signals cannot detect a consistent misreading.
+  \item \textbf{How \gw{} responds.} It addresses G2 to G4 with measured experiments on its own recogniser (\cref{ch:results}). It addresses G1 and G5 to G8 through its system design (\cref{ch:architecture,ch:implementation}).
+\end{itemize}

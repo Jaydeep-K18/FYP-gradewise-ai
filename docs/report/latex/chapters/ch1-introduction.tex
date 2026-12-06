@@ -1,0 +1,140 @@
+\chapter{Introduction}
+\label{ch:intro}
+
+Most examinations in schools and universities are still answered on paper. Each script must be read, compared with an answer key and a marking scheme, and given a mark for every question. For a large class this is many hours of repetitive work. It is also hard to keep consistent: the same answer can receive different marks depending on the marker, the time of day and the order in which scripts are read.
+
+\gw{} is an assistant for this work. It reads scanned handwritten answer sheets, suggests rubric-based marks with evidence, and flags the cases a teacher should look at. The teacher stays the only person who can finalise a mark. This chapter defines the problem, the scope, the objectives and the contribution of the project.
+
+%% ---------------------------------------------------------------------------
+\section{Problem Formulation}
+\label{sec:problem}
+
+\subsection{Motivation}
+Several recent studies have tried to grade handwritten examinations with large language models (LLMs). Their results, reviewed in \cref{ch:literature}, point to four problems that a grading assistant has to solve before teachers can rely on it.
+\begin{enumerate}[label=\textbf{P\arabic*.}]
+  \item \textbf{Reading errors are hidden inside grading errors.} Kortemeyer et al.\ found that converting handwriting to text was ``the greatest challenge'', yet they report no transcription accuracy \cite{kortemeyer2024thermo}. When a scan is sent directly to a multimodal model, a wrong mark cannot be traced to either a misread answer or a misjudged one \cite{caraeni2025gpt4}.
+  \item \textbf{Confidence is not trustworthy.} Two of the studies measure confidence by how much repeated grading runs agree \cite{kortemeyer2024thermo,liu2024handwritten}. Such a filter marked about one grade in four as reliable when it was in fact wrong \cite{liu2024handwritten}, and it cannot detect a page that is misread in the same way on every run.
+  \item \textbf{Student data leaves the institution.} The studies send scans of student work to commercial or unnamed external services \cite{kortemeyer2024thermo,liu2024handwritten,caraeni2025gpt4,yang2025pensieve}.
+  \item \textbf{The teacher's decision is optional.} Two research studies propose that the AI grade its most confident share without review \cite{kortemeyer2024thermo,liu2024handwritten}. One deployed platform lets instructors ``rely entirely on the AI grader'' \cite{yang2025pensieve}.
+\end{enumerate}
+
+\subsection{Formal problem statement}
+The inputs and outputs of the system are defined as follows.
+
+\textbf{Inputs.}
+\begin{itemize}
+  \item \textbf{An assessment.} An assessment \(A\) has questions \(q_1,\dots,q_n\). Each question \(q_i\) has a maximum mark \(M_i\), a model answer, and a rubric of criteria \(c_{i1},\dots,c_{ik}\). Criterion \(c_{ij}\) carries \(m_{ij}\) marks, and \(\sum_j m_{ij} = M_i\).
+  \item \textbf{Student papers.} A set \(S\) of papers. Each paper \(s\in S\) is a PDF or a set of images belonging to one student.
+\end{itemize}
+
+\textbf{Required outputs} for every paper \(s\) and question \(q_i\):
+\begin{enumerate}
+  \item A transcription \(t_{si}\) of the student's answer. Every line of it keeps its page, its box on the scan and its recognition confidence.
+  \item Suggested marks for each criterion, \(a_{sij}\in[0,m_{ij}]\), in steps of 0.5. Each comes with an explanation and with evidence quotes that are checked against \(t_{si}\).
+  \item A review level \(\ell_{si}\in\{\text{required},\text{recommended},\text{routine}\}\), with readable reasons naming the stage that caused them.
+  \item A final mark \(f_{si}\). It is set only by a teacher's decision to approve, edit or reject the suggestion. A student's total exists only when every question has a decision.
+\end{enumerate}
+
+\subsection{Research questions}
+The project's research questions concern the reading stage, which the studies above identify as the main source of error:
+\begin{enumerate}[label=\textbf{RQ\arabic*.}]
+  \item How much does fine-tuning a pretrained transformer recogniser on camera-captured, in-the-wild handwriting improve reading? Does it lose accuracy on writers from a different source?
+  \item Can weight-space interpolation between the pretrained and fine-tuned models (WiSE-FT \cite{wortsman2022wiseft}) remove that loss without further training?
+  \item How far can the reading stage be trusted? This question has three parts:
+  \begin{itemize}
+    \item How much of the page-level error comes from finding the lines, and how much from reading them?
+    \item How often is a line that the system does not flag actually wrong?
+    \item Does a confidence calibration fitted on one handwriting source still hold on another?
+  \end{itemize}
+\end{enumerate}
+
+%% ---------------------------------------------------------------------------
+\section{Scope of the Work}
+\label{sec:scope}
+
+\begin{table}[htbp]
+\centering
+\caption{Scope of the project.}
+\label{tab:scope}
+\begin{tabularx}{\textwidth}{@{}LL@{}}
+\toprule
+\textbf{In scope} & \textbf{Out of scope (stated as limitations or future work)} \\
+\midrule
+Teacher accounts; creating an assessment from an uploaded question paper and answer key & Student and parent portals \\
+English handwritten short answers and multiple-choice answers & Reading mathematical working and diagrams \\
+One student per PDF or image set; batches of many papers & Separating several students in one combined scan \\
+The project's own handwriting recogniser running on a CPU; Gemini used to grade text only & Sending scans to external vision services by default (kept only as a labelled baseline) \\
+Hindi, Marathi and Gujarati answers: typed answers are graded; handwritten ones are routed to the teacher & Recognising Indic handwriting \\
+Local operation: the application on \code{localhost}, with MongoDB Atlas and the Gemini API & Public online hosting (deployment files exist but were not deployed) \\
+Review routing, teacher decisions, audit log, results and CSV export & Blind double marking and inter-teacher agreement studies \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------------------
+\section{Objectives}
+\label{sec:objectives}
+
+\begin{enumerate}[label=\textbf{O\arabic*.}]
+  \item \textbf{A complete teacher workflow.} Build a full-stack application on MongoDB, Express, React and Node.js covering the whole path from a teacher-defined assessment to teacher-approved results: authentication, assessment creation, batch upload, background processing, review, results and CSV export.
+  \item \textbf{An own handwriting recogniser.} Adapt a pretrained recogniser (TrOCR \cite{li2023trocr}) to real handwriting. Measure its character and word error rates on held-out pages and on unseen writers, and run it on a CPU so that scans never leave the institution.
+  \item \textbf{Separate, traceable stages.} Keep reading and grading as separate stages with separately stored outputs. Every transcribed line must be traceable to its place on the original scan.
+  \item \textbf{Checked rubric grading.} Grade each rubric criterion with an LLM on the transcribed text only. Check the output in code: completeness, mark bounds, evidence quotes found in the answer, and agreement between repeated runs.
+  \item \textbf{Visible uncertainty.} Turn measured signals, rather than the model's opinion of itself, into review levels with stage-labelled reasons. These signals include calibrated line confidence, located-answer certainty, unverified evidence and disagreement between grading runs.
+  \item \textbf{Teacher authority and auditability.} Make a teacher decision mandatory for every mark, record every action in an audit log, and export only teacher-approved marks.
+  \item \textbf{Honest evaluation.} Make every model choice on validation data, report test results with bootstrap confidence intervals, and state what was not measured.
+\end{enumerate}
+
+%% ---------------------------------------------------------------------------
+\section{Significant Contribution}
+\label{sec:contribution}
+
+The contributions are divided into measured research results and engineering work. Combining existing components is not claimed as novelty. Human-in-the-loop grading of handwritten work with confidence-based routing has been described before \cite{liu2024handwritten,yang2025pensieve}.
+
+\subsection*{Research contributions (measured)}
+\begin{enumerate}[label=\textbf{R\arabic*.}]
+  \item \textbf{WiSE-FT for a handwriting recogniser.} WiSE-FT was proposed and tested for image classifiers \cite{wortsman2022wiseft}. This project applies it to an encoder--decoder text recogniser, with the interpolation weight chosen on validation data only.
+    \begin{itemize}
+      \item It removes most of the loss on unseen writers caused by fine-tuning: content CER on CVL \(-3.0\) points, 95\% CI \([-3.5,-2.6]\).
+      \item It also improves accuracy on the fine-tuning domain: GNHK \(-1.05\) points.
+    \end{itemize}
+  \item \textbf{Page error divided into line finding and reading.} On the same 601 ground-truth lines, CER is 9.6\% from ground-truth crops and 16.8\% through the project's own line finder. Line finding therefore causes about 43\% of the full-page error.
+  \item \textbf{Measured trust in the reading stage.}
+    \begin{itemize}
+      \item The rate of confident-but-wrong lines on two unseen-writer test sets: 2.2\% and 0.8\% of unflagged lines are badly wrong.
+      \item The finding that a calibration fitted on one handwriting source is over-confident on another (ECE 0.066 vs 0.213).
+    \end{itemize}
+\end{enumerate}
+
+\subsection*{Engineering contributions}
+\begin{enumerate}[label=\textbf{E\arabic*.}]
+  \item \textbf{Separate, traceable stages.} A grading pipeline whose reading and grading stages are stored separately, with line-level traceability to the scan and \code{[illegible]} in place of unreliable readings.
+  \item \textbf{Checks done in code.} Every evidence quote is verified against the transcription, marks are clamped to the rubric, totals are computed in code, and two grading runs are compared.
+  \item \textbf{Review routing.} Each review reason is labelled with its stage. An answer that rests on a doubtful line is never routine.
+  \item \textbf{Teacher authority enforced.} No mark is final without a signed-in teacher, every decision and text correction is audited, and results exports contain approved marks only.
+\end{enumerate}
+
+%% ---------------------------------------------------------------------------
+\section{Organization of the Thesis}
+\label{sec:organisation}
+
+\begin{itemize}
+  \item \textbf{\Cref{ch:literature}} reviews six papers on handwriting recognition, robust fine-tuning and AI grading of handwritten examinations, then identifies the research gaps.
+  \item \textbf{\Cref{ch:architecture}} presents the proposed solution: design principles, system architecture, processing pipeline, data design and security design.
+  \item \textbf{\Cref{ch:implementation}} describes the implementation:
+  \begin{itemize}
+    \item the development environment;
+    \item each system module, including how JSON Web Tokens and MongoDB are used;
+    \item the main algorithms;
+    \item the datasets, with training data kept apart from test and demonstration documents.
+  \end{itemize}
+  \item \textbf{\Cref{ch:results}} reports the experiments:
+  \begin{itemize}
+    \item recogniser fine-tuning and WiSE-FT;
+    \item line finding, calibration and speed;
+    \item grading experiments;
+    \item an end-to-end demonstration on ten public answer sheets;
+    \item software tests.
+  \end{itemize}
+  \item \textbf{\Cref{ch:conclusion}} concludes and lists the limitations and future work.
+\end{itemize}
