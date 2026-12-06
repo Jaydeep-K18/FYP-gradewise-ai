@@ -306,6 +306,7 @@ describe('full grading workflow', () => {
     expect(csv.headers['content-type']).toContain('text/csv');
     expect(csv.text).toContain('21CS045,Asha Rao,3,1,4,4,100,Final (teacher approved)');
     expect(csv.text.charCodeAt(0)).toBe(0xfeff); // so Excel reads it as UTF-8
+    expect(csv.text.startsWith('﻿Student ID,')).toBe(true); // exactly one byte-order mark
 
     const insights = (await agent.get(`/api/assessments/${assessmentId}/insights`)).body;
     expect(insights.overall).toEqual({ n: 2, meanAbsoluteError: 0.25, exactAgreement: 0.5, withinOneMark: 1, overrideRate: 0.5 });

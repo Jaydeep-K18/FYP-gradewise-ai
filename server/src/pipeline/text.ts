@@ -95,7 +95,13 @@ export const QUOTE_MATCH_THRESHOLD = 0.85;
 export function matchQuote(quote: string, answer: string): QuoteMatch {
   const q = normalizeText(quote);
   const a = normalizeText(answer);
-  if (q.length < 2 || a.length === 0) return { verified: false, similarity: 0 };
+  if (q.length === 0 || a.length === 0) return { verified: false, similarity: 0 };
+  // A one-character quote ("B", a multiple-choice answer) counts only as a whole word of the answer:
+  // as a substring it would match almost any answer.
+  if (q.length < 2) {
+    const found = a.split(' ').includes(q);
+    return { verified: found, similarity: found ? 1 : 0 };
+  }
   if (a.includes(q)) return { verified: true, similarity: 1 };
 
   const qTokens = q.split(' ');

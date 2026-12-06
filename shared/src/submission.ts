@@ -96,12 +96,15 @@ export const ExtractedAnswerSchema = z.object({
   /**
    * HTR only: how the start of an 'inferred' answer was located when its question number was not read
    * cleanly — from the question text the student copied out, a heading worded like the question, or a
-   * partly read number in the expected place. `numberRead` is set when a number WAS read but the copied
-   * question text clearly belongs to this question instead (always routed for required review).
+   * partly read number in the expected place, or (`number_and_wording`) a number at the start of a line,
+   * out of the usual order, that mentions this question's wording — the student answered out of order — or
+   * (`number_sequence`) a run of short numbered answers such as multiple-choice letters ("1. A", "2, D").
+   * `numberRead` is set when a number WAS read but the copied question text clearly belongs to this
+   * question instead (always routed for required review).
    */
   located: z
     .object({
-      method: z.enum(['question_copy', 'question_heading', 'question_number']),
+      method: z.enum(['question_copy', 'question_heading', 'question_number', 'number_and_wording', 'number_sequence']),
       numberRead: z.string().nullable(),
     })
     .nullable()

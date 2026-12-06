@@ -7,7 +7,7 @@ Last updated: 2026-12-05. Every result below was produced by a script in this re
 | Suite | Command | Result |
 |---|---|---|
 | Typecheck (shared, server, client) | `npm run typecheck` | clean |
-| Server: unit + API integration (Vitest, in-memory MongoDB) | `npm run test -w server` | **94 passed** (incl. concurrent grading) |
+| Server: unit + API integration (Vitest, in-memory MongoDB) | `npm run test -w server` | **102 passed** (incl. concurrent grading, answers written out of order, numbered MCQ runs and one-letter evidence quotes, 2026-12-06) |
 | Client (Vitest + Testing Library) | `npm run test -w client` | **56 passed** |
 | HTR package (pytest), incl. `test_speed_settings.py` (parallel line finding and the GPU-detector setting give identical lines) | `cd htr; .venv\Scripts\python.exe -m pytest tests` | **29 passed** |
 

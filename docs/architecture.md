@@ -50,7 +50,7 @@ Document understanding and grading are **separate stages with separately stored 
 3. **Stage 2: grading** (`grade.ts`) — text only. The model judges each rubric criterion and must quote the student's words as evidence. The server then:
    - rejects output that does not cover every criterion (no silent patching);
    - clamps marks to each criterion's range and half-mark steps, flagging any correction;
-   - **verifies every quote against the transcription** (`text.ts`); unverifiable quotes are marked as such;
+   - **verifies every quote against the transcription** (`text.ts`); unverifiable quotes are marked as such. A one-letter quote (a multiple-choice answer such as "B") must match a whole word of the answer;
    - repeats grading (`GRADING_RUNS`, default 2) and records the spread between runs.
    Blank answers get a deterministic 0 suggestion and unreadable answers get no suggestion — neither calls the model.
 4. **Review routing** (`routing.ts`) — a pure function turns the measured signals into a level (`required` / `recommended` / `routine`) plus human-readable, stage-labelled reasons. Thresholds are named constants and are provisional (not yet calibrated).

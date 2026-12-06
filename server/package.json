@@ -11,7 +11,9 @@
     "start:worker": "tsx src/worker.ts",
     "htr:import": "tsx scripts/htr-import.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:env": "tsx scripts/check-env.ts",
+    "db:copy": "tsx scripts/copy-db.ts"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",

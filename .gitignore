@@ -41,3 +41,6 @@ htr/*.zip
 htr/colab_bundle/
 htr/**/__pycache__/
 *.pyc
+
+# Recorded-demo material (public Mendeley dataset copy, recordings) — never committed, never used for training
+demo/

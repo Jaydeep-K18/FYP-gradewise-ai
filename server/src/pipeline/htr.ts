@@ -171,6 +171,8 @@ export interface MatchedLabel {
   strength: 'strong' | 'weak' | 'number_only';
   rest: string;
 }
+// A number opening a line, followed by punctuation (comma included: "28, Data") or directly by a word ("30 continuous").
+const LINE_NUMBER = /^\s*\(?(\d{1,3})\s*(?:[.:)\],-]\s*|\s+(?=\p{L}))/u;
 // A line that is only a number ("2", "(3)", "Q4"): segmenters often split a margin question number from its line.
 const NUMBER_ONLY = /^\s*\(?\s*(\d{1,3})\s*([a-z])?\s*[.:)\]]?\s*$/i;
 
@@ -375,7 +377,7 @@ export function numberHints(text: string): number[] {
 
 /** How an 'inferred' answer's start was found (see ExtractedAnswer.located). */
 export interface Located {
-  method: 'question_copy' | 'question_heading' | 'question_number';
+  method: 'question_copy' | 'question_heading' | 'question_number' | 'number_and_wording' | 'number_sequence';
   /** The question number as read, when it disagreed with the copied question text. */
   numberRead: string | null;
 }
@@ -400,6 +402,10 @@ export interface Association {
  *   found, so an answer that merely mentions another question's words does not jump ahead;
  * - a written number is overruled only when the line clearly copies a different, unmarked question AND the
  *   number is doubtful (that number already appeared earlier, or the line hardly matches its question).
+ * - an answer written out of order ("27." after Q34): a number opening a line starts a question not yet
+ *   found, earlier or later, when that line or the next mentions the question's wording.
+ * - a run of short numbered answers ("1. A", "2, D": multiple choice), also when written after later answers.
+ * - one explicit-looking "Q1" on a paper numbered with bare numbers does not switch the paper to markers.
  * All of these are 'inferred' with `located` set, and routed for review. Questions too alike to tell
  * apart are never guessed.
  */
@@ -416,7 +422,11 @@ export function associate(questions: (Pick<IQuestion, 'label'> & { text?: string
   const labels = lines.map((l) => matchLabel(l.text));
   const strongAt = labels.map((m) => (m?.strength === 'strong' ? indexOf(m.key) : -1));
   // When the student writes explicit markers ("Q4", "Ans 2"), bare numbers are list items, never answer starts.
-  const paperUsesStrongMarkers = strongAt.some((qi) => qi >= 0);
+  // One explicit-looking marker on a paper otherwise numbered with bare numbers is more likely a term inside
+  // an answer ("Q1 - 1.5 IQR", the first quartile) than the paper's numbering style.
+  const strongQs = new Set(strongAt.filter((qi) => qi >= 0));
+  const bareQs = new Set(labels.map((m) => (m && m.strength !== 'strong' ? indexOf(m.key) : -1)).filter((qi) => qi >= 0));
+  const paperUsesStrongMarkers = strongQs.size >= 2 || (strongQs.size === 1 && bareQs.size < 5);
   const candidates = questions.length > 1 ? findQuestionAnchors(questions, lines) : lines.map(() => []);
   // Judged against every question: used where the reading position is not yet known.
   const anchors = candidates.map((c) => clearBest(c));
@@ -445,6 +455,8 @@ export function associate(questions: (Pick<IQuestion, 'label'> & { text?: string
   // (the line stays with the current answer) if the question's text is clearly copied out elsewhere, or if
   // the number is far out of order between the markers around it (Q1 between Q12 and Q16).
   const doubtful = strongAt.map((x, i) => {
+    // On a bare-number paper, a "Q1" after the student's own "1." is part of an answer, not a new start.
+    if (x >= 0 && !paperUsesStrongMarkers && labels.slice(0, i).some((m) => m && m.strength !== 'strong' && indexOf(m.key) === x)) return true;
     if (x < 0 || overruled[i] || !qTokens[x]!.length || wordsOf(x, i) > 0 || (i + 1 < lines.length && wordsOf(x, i + 1) > 0)) return false;
     const copyAt = bestStrongAt.get(x);
     if (copyAt !== undefined && Math.abs(copyAt - i) > T.window) return true;
@@ -469,10 +481,44 @@ export function associate(questions: (Pick<IQuestion, 'label'> & { text?: string
     if (located) answers[qi]!.located = located;
   };
   const methodOf = (a: QuestionAnchor): Located['method'] => (a.kind === 'copy' ? 'question_copy' : 'question_heading');
+  // Students often answer out of order ("27." written after Q34). A number at the start of a line
+  // ("27.", "28,", "30 continuous") starts a question not yet found — earlier or later — only when that
+  // line or the next mentions the question's wording, so a list item ("1) fast to compute") stays text.
+  const numberedOutOfOrder = (i: number): { question: number; rest: string } | null => {
+    if (paperUsesStrongMarkers) return null;
+    const lm = LINE_NUMBER.exec(lines[i]!.text);
+    const qi = lm ? indexOf(lm[1]!) : -1;
+    if (!lm || qi < 0 || qi === current || started.has(qi) || marked.has(qi)) return null;
+    const words = wordsOf(qi, i) + (i + 1 < lines.length ? wordsOf(qi, i + 1) : 0);
+    return words >= 1 ? { question: qi, rest: lines[i]!.text.slice(lm[0].length) } : null;
+  };
+  // Multiple-choice answers are often a run of short numbered lines ("1. A", "2, D", "3, A"), sometimes
+  // written after the long answers. A short numbered line starts its question (not yet found) when it
+  // continues such a run or the next question's number follows within three lines. Long lines are left to
+  // the rules above, so a numbered list inside an answer ("1) fast to compute") stays text.
+  const lineNums = lines.map((l) => {
+    const lm = LINE_NUMBER.exec(l.text);
+    return lm ? { question: indexOf(lm[1]!), length: lm[0].length } : null;
+  });
+  const shortNumbered = (i: number) => {
+    const n = lineNums[i];
+    return !!n && n.question >= 0 && lines[i]!.text.slice(n.length).trim().length <= 3;
+  };
+  let currentInRun = false;
+  const numberedRun = (i: number): { question: number; rest: string } | null => {
+    if (paperUsesStrongMarkers || !shortNumbered(i)) return null;
+    const { question: qi, length } = lineNums[i]!;
+    if (qi === current || started.has(qi) || marked.has(qi)) return null;
+    // Inside a run any unanswered number starts its question: MCQs in two columns are read interleaved (1, 11, 2, 12 …).
+    const continues = currentInRun;
+    const startsRun = [i + 1, i + 2, i + 3].some((j) => j < lines.length && shortNumbered(j) && lineNums[j]!.question === qi + 1 && !started.has(qi + 1));
+    return continues || startsRun ? { question: qi, rest: lines[i]!.text.slice(length) } : null;
+  };
 
   for (const [i, line] of lines.entries()) {
     const m = labels[i];
     let text = line.text;
+    const before = current;
     const over = overruled[i];
     if (over && !started.has(over.question)) {
       begin(over.question, 'inferred', { method: methodOf(over), numberRead: m!.key });
@@ -497,8 +543,19 @@ export function associate(questions: (Pick<IQuestion, 'label'> & { text?: string
       } else if (q !== undefined && !bestStrong.has(q) && numberHints(line.text).includes(Number(keys[q])) && wordsOf(q, i) >= 1) {
         // A partly read number ("89." for Q9) where the next question is expected, with some of its wording.
         begin(q, 'inferred', { method: 'question_number', numberRead: null });
+      } else {
+        const o = numberedOutOfOrder(i);
+        const run = o ? null : numberedRun(i);
+        if (o) {
+          begin(o.question, 'inferred', { method: 'number_and_wording', numberRead: null });
+          text = o.rest;
+        } else if (run) {
+          begin(run.question, 'inferred', { method: 'number_sequence', numberRead: null });
+          text = run.rest;
+        }
       }
     }
+    if (current !== before) currentInRun = shortNumbered(i);
     if (current < 0) {
       unassigned.push(line);
       continue;

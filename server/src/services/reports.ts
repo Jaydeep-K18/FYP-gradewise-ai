@@ -108,7 +108,7 @@ export function resultsToCsv(assessment: AssessmentLean, results: ResultsRespons
         .join(','),
     );
   }
-  return `﻿${lines.join('\r\n')}\r\n`;
+  return `${lines.join('\r\n')}\r\n`;
 }
 
 /* ------------------------------------------------------------- insights */

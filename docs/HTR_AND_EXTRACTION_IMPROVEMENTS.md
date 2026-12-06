@@ -99,6 +99,46 @@ Every answer placed this way is marked `labelMatch: 'inferred'` with the method 
 
 **Caveat:** the rules were developed on these two papers, so this is not a held-out result. Unit tests (`server/tests/htr.unit.test.ts`, "locating answers") pin the behaviour on a fixture of 6 real questions.
 
+### 5.1 Answers written out of order (added 2026-12-06)
+
+**Problem.** In a test on papers from a public dataset (Mendeley Data sf3kvjwknt, a Data Science exam: 20 MCQs and 15 short answers), students wrote short answers out of order ("27." after Q34), numbering them with bare numbers. A bare number could only start a *later* question, so these answers were merged into the answer before them and shown as "not located".
+
+**Rule.** A number opening a line ("27.", "28,", "30 continuous") now starts a question not yet found, earlier or later, when that line or the next line mentions that question's wording. A list item that does not mention the question ("1) fast to compute") stays answer text. Papers that use explicit markers ("Q4") are unchanged. Answers placed this way are `inferred` with method `number_and_wording` and routed for *recommended* review ("Written out of order").
+
+**Result** (same two papers, read and graded by the app before and after the change):
+
+| Paper | Answers located before | After | AI-suggested total before → after (dataset teacher's total) |
+|---|---|---|---|
+| Student_1 | 23 / 35 | 33 / 35 | 15 → 24 (33) |
+| Student_2 (hard-to-read writing) | 11 / 35 | 13 / 35 | 4 → 7 (23) |
+
+**Caveat:** found on 2 papers and checked with 4 unit tests. Not re-measured on W001/W003.
+
+### 5.2 Multiple-choice runs and a stray "Q1" (added 2026-12-06)
+
+**Problem.** In a batch of 10 papers from the same dataset, three papers lost most of their answers:
+- **A stray "Q1".** Student 4 wrote "Q1 - 1.5 IQR" (the first quartile) inside an answer. This one explicit-looking marker switched the whole paper to explicit-marker mode, so its bare numbers were ignored and 25 lines were left unassigned.
+- **MCQs at the end.** Students 5 and 6 wrote their MCQ letters ("1. A", "2, D", "3, A" …) after Q30, so a bare number could not go back to Q1 and all the letters were merged into Q30.
+- **Two columns.** MCQs written in two columns are read interleaved (1, 11, 2, 12 …).
+
+**Rules.**
+- A paper uses explicit markers only when two or more questions have one, or one question has one and fewer than five questions are numbered with bare numbers.
+- A **run of short numbered answers** (the number plus at most 3 characters, such as "2, D") places each answer by its number, earlier or later, but never on an answer already found. A line counts as part of a run when the next consecutive number appears as a short numbered line within the next 3 lines, or when the answer being read itself began with a short numbered line. Placed answers are `inferred` with method `number_sequence` and routed for *recommended* review ("Placed by numbered run").
+
+**Result** (the same stored papers re-read and re-graded by the app; dataset teacher's total in brackets):
+
+| Paper | Answers located before | After | AI-suggested total before → after |
+|---|---|---|---|
+| Student_4 (stray "Q1", two MCQ columns) | 2 / 35 | 31 / 35 | 0 → 23 (36) |
+| Student_5 (MCQs at the end) | 7 / 35 | 23 / 35 | 1 → 9 (26) |
+| Student_6 (MCQs at the end, hard-to-read writing) | 7 / 35 | 11 / 35 | 6 → 8 (29) |
+
+**Remaining.**
+- A misread number stays answer text: for example, "S.B" for "5. B" and "g. A" for "9. A".
+- An unnumbered first answer stays unassigned and is shown to the teacher as unmatched writing.
+
+**Caveat:** found on these papers and checked with 3 unit tests. It is not a held-out result.
+
 ## 6. No question is silently skipped
 
 - Every question in the assessment gets an evaluation, whether or not an answer was found.

@@ -158,6 +158,10 @@ export function routeReview(input: RoutingInput): RoutingResult {
         add('QUESTION_MATCH_INFERRED', 'recommended', `The question number was not read; this answer was found by the question text the student copied out. ${check}`);
       } else if (loc?.method === 'question_heading') {
         add('QUESTION_MATCH_INFERRED', 'recommended', `The question number was not read; this answer was found by a heading worded like this question. ${check}`);
+      } else if (loc?.method === 'number_and_wording') {
+        add('QUESTION_MATCH_INFERRED', 'recommended', `This answer seems to be written out of order; it was placed here by the number at the start of its line and the question's wording it mentions. ${check}`);
+      } else if (loc?.method === 'number_sequence') {
+        add('QUESTION_MATCH_INFERRED', 'recommended', `This answer was placed by its number within a run of numbered short answers (such as multiple-choice letters), which may be out of order. ${check}`);
       } else if (loc?.method === 'question_number') {
         add('QUESTION_MATCH_INFERRED', 'recommended', `The question number was only partly read; this answer was placed here because it comes next in order and mentions this question. ${check}`);
       } else {

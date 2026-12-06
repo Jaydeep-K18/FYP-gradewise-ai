@@ -185,6 +185,78 @@ describe('locating answers whose question number was not read', () => {
     expect(r.answers[3]!.texts).toContain('Q1$p. Image enhomemof Restoration, &');
   });
 
+  describe('answers written out of order', () => {
+    const SHORT = [
+      { label: '1', text: 'Define supervised learning.' },
+      { label: '2', text: 'Describe methods used to detect outliers in a dataset.' },
+      { label: '3', text: "What does the 'K' represent in K-Means clustering?" },
+      { label: '4', text: 'Define gradient descent.' },
+    ];
+
+    it('starts a question not yet found at a numbered line that mentions its wording, earlier or later', () => {
+      const r = associate(SHORT, [
+        line('1. Supervised learning uses labelled data'),
+        line('4. Gradient descent minimises the cost'),
+        line('by moving against the gradient'),
+        line('2. We find outliers with the IQR rule'), // written after Q4
+        line('3 k is the number of clusters'), // no punctuation after the number
+      ]);
+      expect(r.answers[3]!.texts).toEqual(['Gradient descent minimises the cost', 'by moving against the gradient']);
+      expect(r.answers[1]!.texts).toEqual(['We find outliers with the IQR rule']);
+      expect(r.answers[2]!.texts).toEqual(['k is the number of clusters']);
+      expect(r.answers[1]!.labelMatch).toBe('inferred');
+      expect(r.answers[1]!.located).toEqual({ method: 'number_and_wording', numberRead: null });
+    });
+
+    it('uses the next line for wording when the numbered line has none ("23. eggo")', () => {
+      const r = associate(SHORT, [line('4. Gradient descent minimises the cost'), line('2. eggo'), line('outliers lie far from the rest')]);
+      expect(r.answers[1]!.texts).toEqual(['eggo', 'outliers lie far from the rest']);
+    });
+
+    it('keeps a numbered list inside an answer when the list item does not mention that question', () => {
+      const r = associate(SHORT, [line('4. Gradient descent minimises the cost'), line('1) fast to compute'), line('2) simple to implement')]);
+      expect(r.answers[3]!.texts).toEqual(['Gradient descent minimises the cost', '1) fast to compute', '2) simple to implement']);
+      expect(r.answers[0]!.lines).toEqual([]);
+      expect(r.answers[1]!.lines).toEqual([]);
+    });
+
+    it('places a run of short numbered answers written after later answers (MCQs at the end, "2, D")', () => {
+      const MIXED = [
+        { label: '1', text: 'Pick the assumption of linear regression.' },
+        { label: '2', text: 'Pick the formula for precision.' },
+        { label: '3', text: 'Pick the ensemble method.' },
+        { label: '4', text: 'Define gradient descent.' },
+        { label: '5', text: 'Describe methods used to detect outliers.' },
+      ];
+      const r = associate(MIXED, [line('4. Gradient descent minimises the cost'), line('5. outliers lie far from the rest'), line('1. A'), line('2, D'), line('3, A')]);
+      expect(r.answers.map((a) => a.texts)).toEqual([['A'], ['D'], ['A'], ['Gradient descent minimises the cost'], ['outliers lie far from the rest']]);
+      expect(r.answers[0]!.located).toEqual({ method: 'number_sequence', numberRead: null });
+    });
+
+    it('places short numbered answers read from two interleaved columns (1, 4, 2, 5 …), even when a number is misread', () => {
+      const SIX = [...SHORT, { label: '5', text: 'Define precision.' }, { label: '6', text: 'How are outliers handled?' }];
+      const r = associate(SIX, [line('1. B'), line('4. C'), line('2. A'), line('5. D'), line('x.B'), line('6. A')]);
+      expect(r.answers.map((a) => a.texts)).toEqual([['B'], ['A'], [], ['C'], ['D', 'x.B'], ['A']]);
+      expect(r.answers[1]!.located).toEqual({ method: 'number_sequence', numberRead: null });
+    });
+
+    it('treats one explicit-looking "Q1" as answer text on a paper numbered with bare numbers ("Q1 - 1.5 IQR")', () => {
+      const SIX = [...SHORT, { label: '5', text: 'Define precision.' }, { label: '6', text: 'How are outliers handled?' }];
+      const r = associate(SIX, [line('1. B'), line('2. A'), line('3. C'), line('4. D'), line('5. B'), line('6. outliers are found with the IQR rule'), line('Q1 - 1.5 IQR is the lower fence')]);
+      expect(r.answers[0]!.texts).toEqual(['B']);
+      expect(r.answers[4]!.texts).toEqual(['B']);
+      expect(r.answers[5]!.texts).toEqual(['outliers are found with the IQR rule', 'Q1 - 1.5 IQR is the lower fence']);
+    });
+
+    it('never moves an answer to a question that is already answered, or on papers with explicit markers', () => {
+      const answered = associate(SHORT, [line('2. outliers via IQR'), line('3. clusters'), line('2 outliers again')]);
+      expect(answered.answers[2]!.texts).toEqual(['clusters', '2 outliers again']);
+      const marked = associate(SHORT, [line('Q4 Gradient descent'), line('2. outliers detected using IQR')]);
+      expect(marked.answers[3]!.texts).toEqual(['Gradient descent', '2. outliers detected using IQR']);
+      expect(marked.answers[1]!.lines).toEqual([]);
+    });
+  });
+
   it('keeps marker-only behaviour when questions have no text', () => {
     const r = associate(qs('1', '2'), [line('all explain the role of signal processing'), line('Q2 answer')]);
     expect(r.answers[0]!.lines).toEqual([]);
@@ -252,6 +324,12 @@ describe('routing with HTR confidence', () => {
     const overruled = routeReview(base({ labelMatch: 'inferred', located: { method: 'question_heading', numberRead: '13' } }));
     expect(overruled.level).toBe('required');
     expect(overruled.reasons.find((x) => x.code === 'QUESTION_MATCH_INFERRED')?.message).toContain('"13"');
+    const outOfOrder = routeReview(base({ labelMatch: 'inferred', located: { method: 'number_and_wording', numberRead: null } }));
+    expect(outOfOrder.reasons.find((x) => x.code === 'QUESTION_MATCH_INFERRED')).toMatchObject({ level: 'recommended' });
+    expect(outOfOrder.reasons.find((x) => x.code === 'QUESTION_MATCH_INFERRED')?.message).toContain('out of order');
+    const run = routeReview(base({ labelMatch: 'inferred', located: { method: 'number_sequence', numberRead: null } }));
+    expect(run.reasons.find((x) => x.code === 'QUESTION_MATCH_INFERRED')).toMatchObject({ level: 'recommended' });
+    expect(run.reasons.find((x) => x.code === 'QUESTION_MATCH_INFERRED')?.message).toContain('run of numbered');
   });
 
   it('requires review when awarded marks rest on a line the recogniser was unsure about', () => {

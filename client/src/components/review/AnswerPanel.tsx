@@ -29,6 +29,8 @@ const LOCATED: Record<NonNullable<ExtractedAnswer['located']>['method'], string>
   question_copy: 'Found by copied question text',
   question_heading: 'Found by question heading',
   question_number: 'Question number partly read',
+  number_and_wording: 'Written out of order',
+  number_sequence: 'Placed by numbered run',
 };
 
 export function Transcript({ text, highlight }: { text: string; highlight: string | null }) {

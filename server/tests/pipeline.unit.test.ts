@@ -79,6 +79,14 @@ describe('text utilities', () => {
     expect(matchQuote('', a).verified).toBe(false);
   });
 
+  it('verifies a one-letter quote (a multiple-choice answer) only as a whole word of the answer', () => {
+    expect(matchQuote('B', 'B')).toEqual({ verified: true, similarity: 1 });
+    expect(matchQuote('C', 'c').verified).toBe(true); // case ignored
+    expect(matchQuote('B', 'IS. B').verified).toBe(true); // letter after a misread question number
+    expect(matchQuote('B', 'A').verified).toBe(false);
+    expect(matchQuote('a', 'banana bread').verified).toBe(false); // inside a word does not count
+  });
+
   it('checks quotes in Hindi, Marathi and Gujarati without losing vowel signs', () => {
     const hi = 'प्रकाश संश्लेषण में पौधे सूर्य के प्रकाश से ग्लूकोज बनाते हैं।';
     expect(matchQuote('पौधे सूर्य के प्रकाश से ग्लूकोज बनाते हैं', hi).verified).toBe(true);

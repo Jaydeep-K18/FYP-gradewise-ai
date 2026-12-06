@@ -2,7 +2,7 @@
   "name": "gradewise-ai",
   "version": "0.1.0",
   "private": true,
-  "description": "GradeWise AI \u2014 AI-powered, human-in-the-loop answer sheet evaluation assistant",
+  "description": "GradeWise AI — AI-powered, human-in-the-loop answer sheet evaluation assistant",
   "type": "module",
   "workspaces": [
     "shared",
@@ -20,7 +20,10 @@
     "start:worker": "npm run start:worker -w server",
     "test": "npm run test -w server && npm run test -w client",
     "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client",
-    "htr": "node scripts/htr-service.mjs"
+    "htr": "node scripts/htr-service.mjs",
+    "dev:atlas": "concurrently -k -n htr,api,worker,web -c yellow,cyan,magenta,green \"npm run htr\" \"npm run start -w server\" \"npm run start:worker -w server\" \"npm run dev -w client\"",
+    "check:env": "npm run check:env -w server",
+    "db:copy": "npm run db:copy -w server"
   },
   "devDependencies": {
     "concurrently": "^10.0.7",
