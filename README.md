@@ -21,33 +21,108 @@ htr/      handwriting recognition: segmentation, training, evaluation, inference
 docs/     architecture, API contract, research notes, status
 ```
 
-## Run locally
+## Run locally (step by step, for a new computer)
 
-Requires Node.js 22+ (developed on 26). No MongoDB installation is needed: `npm run dev` starts an embedded development database (the first run downloads the MongoDB binary, ~780 MB).
+These steps are for a teammate setting the project up from scratch on Windows. On macOS/Linux use `cp` instead of `copy` and `htr/.venv/bin/python` instead of `htr\.venv\Scripts\python`.
 
-```bash
+### 1. Install the tools
+
+- **Git**: https://git-scm.com
+- **Node.js 22 or newer**: https://nodejs.org (developed on Node 26)
+- **Python 3.12**: https://www.python.org (tick "Add python.exe to PATH" in the installer)
+
+### 2. Get the code
+
+```powershell
+git clone https://github.com/Jaydeep-K18/FYP-gradewise-ai.git
+```
+
+```powershell
+cd FYP-gradewise-ai
+```
+
+```powershell
 npm install
 ```
 
-```bash
-cp server/.env.example server/.env
+### 3. Get the trained handwriting models (not in git)
+
+The trained models are about 1.6 GB, too large for GitHub, so they are shared separately (ask Jaydeep for the shared folder). Put them here:
+
+```
+htr/models/current/   the main model (TrOCR-base, WiSE-FT)  - contains model.safetensors, config.json, tokenizer.json, calibration.json ...
+htr/models/small/     the fast first-pass model (TrOCR-small) - same kind of files
 ```
 
-Edit `server/.env` and set `GEMINI_API_KEY` (used for rubric grading of transcribed text). The mock provider is available to automated tests only. Then:
+Without these folders the app still runs, but it falls back to the public pretrained model, which reads handwriting much worse.
 
-```bash
+### 4. Set up the handwriting service (Python)
+
+```powershell
+python -m venv htr/.venv
+```
+
+```powershell
+htr\.venv\Scripts\python -m pip install -r htr/requirements.txt
+```
+
+This installs PyTorch and Transformers (a few GB, takes a while). The first page you read also downloads the text-line detector once.
+
+### 5. Create `server/.env`
+
+```powershell
+copy server\.env.example server\.env
+```
+
+Open `server/.env` and fill in:
+
+| Variable | What to put |
+|---|---|
+| `GEMINI_API_KEY` | your own key from https://aistudio.google.com/apikey (free tier works) |
+| `JWT_SECRET` | any 32+ random characters; generate with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
+| `MONGODB_URI` | **Option A, shared demo data:** the team's MongoDB Atlas connection string (ask Jaydeep, sent privately, never in git or chat groups). **Option B, own empty database:** leave it empty |
+| `STORAGE_DRIVER` | `local` |
+
+`server/.env` holds secrets. It is ignored by git: never commit it or share it publicly.
+
+If you use the shared Atlas database (option A), your IP address must be allowed: in MongoDB Atlas go to *Network Access* and add your current IP (it changes when you change Wi-Fi). Then check everything with:
+
+```powershell
+npm run check:env
+```
+
+It tests the JWT secret, the database, the Gemini key and the handwriting service, and prints no secrets. ("Handwriting service not running" is normal before the app is started.)
+
+### 6. Start the app
+
+Option A, shared Atlas database:
+
+```powershell
+npm run dev:atlas
+```
+
+Option B, local database (first run downloads MongoDB, about 780 MB; data is kept in `.data/mongo`):
+
+```powershell
 npm run dev
 ```
 
-This starts the database, API (`:4000`), worker and web app. Open http://localhost:5173 and create an account.
+Both start the handwriting service (`:8100`), the API (`:4000`), the grading worker and the web app. Open **http://localhost:5173**, then sign in or click *Create an account*. Each teacher account only sees its own assessments; the recorded demo (Mendeley Data Science exam, 10 papers) belongs to the demo teacher account in the shared Atlas database.
 
-### Handwriting recognition service
+The first handwriting read is slow because the models load into memory.
 
-```bash
-htr/.venv/Scripts/python -m uvicorn --app-dir htr gradewise_htr.service:app --host 127.0.0.1 --port 8100
-```
+### Troubleshooting
 
-Setup, data preparation, annotation, training and evaluation: [htr/README.md](htr/README.md). There is no synthetic demo data: the synthetic sheets created earlier were removed because they were not evidence of anything.
+| Problem | Fix |
+|---|---|
+| Sign-in shows **Request failed (502)** | the API is not running. Run `npm run check:env` to see why, usually the database |
+| `connection timed out` / "IP that isn't whitelisted" | add your current IP in Atlas *Network Access* |
+| `bad auth : authentication failed` | wrong Atlas user or password in `MONGODB_URI` |
+| `htr/.venv not found` | do step 4 |
+| Gemini error | wrong key, or the free daily quota is used up |
+| Port already in use / odd old behaviour | an old run is still going: close it, or `Get-Process node \| Stop-Process` |
+
+More detail: [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md) (Atlas) and [htr/README.md](htr/README.md) (training and evaluating the handwriting models). There is no synthetic demo data.
 
 ## Test
 

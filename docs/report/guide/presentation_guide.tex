@@ -1,0 +1,755 @@
+%% Project explainer and presenter's guide for the final presentation.
+%% Build: pdflatex presentation_guide (twice). Figures come from ../figures (python docs/report/deck_figures.py).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,left=2.3cm,right=2.3cm,top=2.3cm,bottom=2.3cm,headheight=14pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{setspace}
+\setstretch{1.12}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+
+\usepackage{xcolor}
+\definecolor{navy}{HTML}{1F2A44}
+\definecolor{accent}{HTML}{2E6BC6}
+\definecolor{tint}{HTML}{E6EEF9}
+\definecolor{light}{HTML}{F3F5F8}
+\definecolor{grey}{HTML}{5B6577}
+
+\usepackage{titlesec}
+\titleformat{\section}{\normalfont\Large\bfseries\color{navy}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{navy}}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalfont\normalsize\bfseries\color{accent}}{}{0em}{}
+\titlespacing*{\section}{0pt}{16pt}{6pt}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{8pt}{2pt}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{grey}A Human-in-the-Loop Automated Grading System}
+\fancyhead[R]{\small\color{grey}Project explainer and presenter's guide}
+\fancyfoot[C]{\small\color{grey}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\usepackage{array,booktabs,tabularx,longtable}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.2}
+\usepackage[font=small,labelfont={bf,color=navy},skip=5pt]{caption}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\setlist[itemize]{leftmargin=1.4em,label={\color{accent}\textbullet}}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\usepackage{graphicx}
+\usepackage{float}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+\graphicspath{{../figures/}}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+%% "Say this" box for the presenter's script, "Remember" box for key points
+\newtcolorbox{say}[1]{enhanced,breakable,colback=tint,colframe=accent,boxrule=0pt,leftrule=3pt,arc=0pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,fonttitle=\bfseries\color{accent},coltitle=accent,
+  colbacktitle=tint,title={#1},attach title to upper={\par\smallskip}}
+\newtcolorbox{remember}{enhanced,breakable,colback=light,colframe=navy,boxrule=0pt,leftrule=3pt,arc=0pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\slidehead}[3]{\subsection*{Slide #1 \quad #2 \hfill{\normalsize\color{grey}\mdseries about #3}}}
+
+\tikzset{
+  bx/.style={draw=navy,fill=light,rounded corners=2pt,align=center,font=\small,inner sep=5pt,line width=0.6pt},
+  ax/.style={draw=accent,fill=tint,rounded corners=2pt,align=center,font=\small,inner sep=5pt,line width=0.8pt},
+  nx/.style={draw=navy,fill=navy,text=white,rounded corners=2pt,align=center,font=\small,inner sep=5pt},
+  ar/.style={-{Stealth[length=2.2mm]},color=grey,line width=0.7pt},
+}
+
+\begin{document}
+
+%% ============================================================ title page
+\begin{titlepage}
+\pagecolor{navy}\color{white}
+\vspace*{3.2cm}
+{\large\bfseries\color{tint} FINAL-YEAR ENGINEERING PROJECT}\par\vspace{0.6cm}
+{\fontsize{30}{36}\selectfont\bfseries A Human-in-the-Loop\\[2pt] Automated Grading System\par}
+\vspace{0.7cm}
+{\Large\color{tint} Project explainer and presenter's guide\par}
+\vspace{0.4cm}
+{\color{accent}\rule{2.2cm}{2pt}}\par
+\vspace{0.6cm}
+{\large\color{tint} What the project is, how it works, how the model was trained, what we measured,\\ and what to say on each slide of the final presentation.\par}
+\vfill
+{\color{tint} Project by}\par\vspace{4pt}
+{\Large\bfseries Jaydeep Kamble\\[3pt] Sakshi Kore\par}
+\vspace{1.5cm}
+\end{titlepage}
+\nopagecolor\color{black}
+
+%% ============================================================ how to use
+\section*{How to use this guide}
+\begin{itemize}
+  \item \textbf{Part A} (sections 1--9) explains the whole project in plain language. Read it once, slowly. It goes deepest on the four things examiners ask about most: the \textbf{system architecture}, the \textbf{model training procedure}, the \textbf{workflow} and the \textbf{results}.
+  \item \textbf{Part B} (sections 10--12) is for the presentation itself: a script for each of the 17 slides with timings, the questions you are likely to be asked with short answers, and a list of things \emph{not} to claim.
+  \item \textbf{Section 13} is a one-page sheet of the key numbers. Keep it beside you while you practise.
+\end{itemize}
+Every number in this guide comes from the final project report. Where something is an estimate or was not measured, the guide says so. Say it the same way in the presentation: examiners trust a team that is clear about its limits.
+
+\tableofcontents
+\newpage
+
+%% =====================================================================================================
+\part*{Part A \quad Understanding the project}
+\addcontentsline{toc}{part}{Part A: Understanding the project}
+
+\section{The project in one page}
+
+\textbf{In one sentence.} We built a web application that reads students' handwritten answer sheets with a handwriting model we trained ourselves, suggests marks for each part of the teacher's marking scheme with evidence quoted from the answer, flags anything doubtful, and lets only the teacher decide the final mark.
+
+\textbf{Why it matters.} Marking handwritten scripts is slow. A teacher with 5 classes of 40 students and a 10-question paper makes about 2,000 marking judgements for one exam (an illustrative example, not a measurement). Most of that time goes into reading handwriting and checking it against the scheme.
+
+\textbf{What is different about our approach.} Published AI graders send the scans to a big AI model, which both reads and marks in one step. When the mark is wrong, nobody can tell whether the handwriting was misread or the answer was misjudged. We split the job into two separate, stored stages:
+\begin{enumerate}
+  \item \textbf{Reading:} our own recogniser, running on our own server, turns each line of handwriting into text and gives each line a calibrated confidence.
+  \item \textbf{Grading:} a large language model (Google Gemini) receives only the typed text and the rubric, never the scan, and suggests marks per criterion with quotes as evidence. Our code then checks its output.
+\end{enumerate}
+Then the \textbf{teacher} reviews every answer, with the original scan beside the suggestion, and approves, edits or rejects it.
+
+\begin{remember}
+\textbf{The three results to remember}
+\begin{itemize}
+  \item \textbf{Fine-tuning:} reading error on phone-photo handwriting fell from \textbf{36.1\%} to \textbf{11.9\%} (character error rate, deployed system).
+  \item \textbf{WiSE-FT:} fine-tuning made the model worse on new writers; averaging the weights recovered \textbf{3.0 points} on 283 unseen writers, with no extra training.
+  \item \textbf{Trust:} the confidence flag catches \textbf{over 90\%} of badly misread lines; only \textbf{2.2\%} (and 0.8\% on unseen writers) of unflagged lines are badly wrong.
+\end{itemize}
+\end{remember}
+
+\section{The problem and the research gaps}
+
+We reviewed six core papers: two recognition models and four studies of AI grading of handwritten exams.
+
+\begin{table}[H]
+\centering\small
+\caption{The six core papers.}
+\begin{tabularx}{\textwidth}{@{}P{3.4cm}P{3.1cm}P{3.9cm}L@{}}
+\toprule
+\textbf{Paper} & \textbf{Approach} & \textbf{Key result} & \textbf{Main limitation} \\
+\midrule
+TrOCR (Li et al., 2023) & Reads single text lines & CER 3.42\% on IAM (base) & One clean benchmark; no confidence \\
+WiSE-FT (Wortsman et al., 2022) & Robust fine-tuning & Shifted-data accuracy 68.6\% $\to$ 76.9\% & Image classification only \\
+Kortemeyer et al., 2024 & Transcribe, then grade & $R^2$ 0.43--0.58 vs teaching assistants (252 students) & Reading error never measured \\
+Liu et al., 2024 & Transcribe, grade, filter & Accuracy 0.59--0.62 (54 students) & Unreadable answers discarded; 83\% auto-accepted \\
+Caraeni et al., 2025 & Grade from the image & 46.7\% exact marks (18 students) & Tiny sample; reading and judging mixed \\
+Pensieve (Yang et al., 2025) & Deployed platform & 95.4\% on high-confidence grades & Vendor self-evaluation; review optional \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{The pattern:} model papers measure reading carefully, but only on clean benchmarks; grading papers measure grades, but never how well the handwriting was read. From this we identified eight gaps:
+
+\begin{table}[H]
+\centering\small
+\caption{Research gaps and what we built for each.}
+\begin{tabularx}{\textwidth}{@{}P{0.6cm}P{4.2cm}L@{}}
+\toprule
+ & \textbf{Gap} & \textbf{What we built} \\
+\midrule
+G1 & Reading and judging mixed & Separate, stored reading and grading stages; page error split into line finding and reading \\
+G2 & Clean benchmarks only & Tested on phone photos, 283 unseen writers and full pages \\
+G3 & Robust fine-tuning untested for text & WiSE-FT applied to a handwriting recogniser: $-3.0$ CER points on unseen writers \\
+G4 & Untrustworthy confidence & Calibrated line confidence (ECE 0.217 $\to$ 0.033); doubtful lines go to the teacher \\
+G5 & Teacher authority optional & No mark is final without the teacher; every action in an audit log \\
+G6 & Explanations unchecked & Every evidence quote checked against the student's answer in code \\
+G7 & Data leaves the institution & Own recogniser on own server; only typed text goes to the AI \\
+G8 & Weak evaluation & Choices made on validation data only; test sets run once; confidence intervals \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+G1, G2, G3, G4 and G6 are \emph{measured}. G5, G7 and G8 are \emph{built into the application} and covered by automated tests. Our \textbf{research contribution} is G3 (WiSE-FT on handwriting) plus the measured trust analysis; the rest is engineering integration.
+
+%% =====================================================================================================
+\section{System architecture}
+
+\subsection{The big picture}
+The application is a \textbf{modular monolith with a separate background worker}, built on the MERN stack, plus one small Python service for the handwriting model.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{architecture_simple.png}
+\caption{System architecture. Blue: our own handwriting service. Grey: storage and the external grading API, which receives text only.}
+\end{figure}
+
+\subsection{The seven components and why each exists}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}P{3.1cm}P{4.3cm}L@{}}
+\toprule
+\textbf{Component} & \textbf{Technology} & \textbf{Job} \\
+\midrule
+Teacher's browser & React 19, TypeScript, Vite, Tailwind CSS, TanStack Query, PDF viewer & The teacher interface: assessments, uploads, progress, review workspace, results \\
+Express API & Node.js, Express 5, TypeScript, zod schemas & Sign-in, validation, uploads, decisions, audit log, CSV. Answers every browser request \\
+MongoDB & MongoDB Atlas with Mongoose & All records: users, assessments, rubrics, papers, evaluations, decisions, audit log, \emph{and} the job queue \\
+Private file storage & Local folder or GridFS & The original scans. Never public; streamed only to their owner \\
+Background worker & Separate Node.js process & Takes jobs from the queue and runs the pipeline for each paper \\
+htr-service & Python, FastAPI, PyTorch, TrOCR, RapidOCR, OpenCV & Our handwriting reader: finds lines on each page and reads them \\
+Gemini API & Google Gemini, behind a replaceable interface & Grades typed answer text against the rubric \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Key design decisions (and the reason for each)}
+\begin{itemize}
+  \item \textbf{Why a separate Python service?} Training and running a transformer model needs PyTorch and Hugging Face. Keeping it as a small private service (it listens only on \code{127.0.0.1}) lets the application itself stay MERN. Only the worker calls it.
+  \item \textbf{Why a background worker?} Reading a 15-page paper on a laptop CPU takes many minutes. A grading batch must never depend on one long web request. The upload request validates and stores the files, queues one job per paper and returns immediately.
+  \item \textbf{Why a job queue in MongoDB, not Redis or Kafka?} At this scale MongoDB is enough. The worker \emph{claims} a job atomically with a 5-minute lease and a heartbeat. If the worker crashes, the lease expires and the job is retried. Jobs survive restarts.
+  \item \textbf{Idempotent stages.} The output of every stage is stored. A retry reuses a stored reading instead of reading the paper again, and a re-run never overwrites a teacher's decision.
+  \item \textbf{Replaceable AI provider.} Grading depends on one interface (\code{AiProvider.generateStructured}). Gemini is the provider today; a labelled mock exists only for tests, and the server refuses to start with it outside the test environment. Two attempts per model, then a fallback model; a shared limiter allows 10 requests per minute.
+  \item \textbf{Privacy boundary.} Student scans go only to our own handwriting service. Gemini receives typed text and the rubric, never a scan. (A Gemini-vision reading path exists only as a labelled baseline and is off by default.)
+\end{itemize}
+
+\subsection{Security}
+\begin{itemize}
+  \item \textbf{Passwords:} bcrypt hashes (cost 12); sign-in limited to 30 attempts per 15 minutes; same response time whether or not the email exists.
+  \item \textbf{Sessions:} a JSON Web Token in an HttpOnly cookie, so page scripts cannot read it; Helmet security headers.
+  \item \textbf{Cross-site request forgery:} SameSite cookie plus a custom header required on every state-changing request.
+  \item \textbf{Access control:} every database query includes the owner; another teacher's records return ``not found''.
+  \item \textbf{Uploads:} file type checked from the file's first bytes, not its name; 20 MB per file, 40 pages per paper.
+  \item \textbf{Secrets} only in a git-ignored \code{.env} file; \textbf{CSV exports} neutralise spreadsheet formulas; \textbf{prompts} tell the model to ignore instructions written inside a student's answer.
+\end{itemize}
+
+%% =====================================================================================================
+\section{How one paper is processed}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\textwidth]{pipeline_simple.png}
+\caption{The ten stages from upload to final marks.}
+\end{figure}
+
+\subsection{Reading (stages 1--4)}
+\begin{enumerate}
+  \item \textbf{Upload.} Type, size, page and duplicate checks; original stored privately; one job queued per paper.
+  \item \textbf{Find the lines.} TrOCR reads one line at a time, so each page is first split into lines. The page is deskewed; a pretrained text detector (PP-OCRv4 through RapidOCR) finds where lines run; notebook rules and margins are removed; then every piece of ink is assigned to a line in two passes, which recovers punctuation and words the detector missed. Each page reports its \emph{ink coverage}: if less than 85\% of the writing ended up in a line, the page is flagged.
+  \item \textbf{Read each line (the cascade).} The small model reads every line. If its calibrated confidence is below 0.8, the base model re-reads the line and the more confident reading is kept.
+  \item \textbf{Check the reading.} A line with confidence below 0.15 is sent to the grader as \code{[illegible]}, so no mark can rest on an invented reading. The raw reading is kept for the teacher.
+\end{enumerate}
+
+\subsection{Locating answers (stage 5)}
+The recogniser returns lines, not answers, so the server decides which lines answer which question. Rules are applied from strongest to weakest evidence: a written marker (``Q2'', ``Ans 3''), copied question text, a heading worded like the question, a partly read number, a numbered run of multiple-choice answers. Anything placed by a method other than a clear marker is labelled \emph{inferred} and sent for review. Writing that matches no question is shown to the teacher, never guessed.
+
+\subsection{Grading and checking (stages 6--7)}
+For each question, Gemini receives the question, answer key, rubric criteria and the transcription, and is told to judge each criterion by meaning (not keywords), award marks in steps of 0.5, quote the student's exact words as evidence, and say ``cannot determine'' instead of guessing about \code{[illegible]} text. Each answer is graded \textbf{twice} (temperature 0 and 0.7). Our code then checks the output and does not trust it as returned:
+\begin{itemize}
+  \item \textbf{Schema:} the reply must match a strict JSON schema (zod); a reply missing any criterion is rejected.
+  \item \textbf{Bounds:} marks are clamped to each criterion's range; totals are computed in code.
+  \item \textbf{Evidence:} every quote is searched for in the transcription (exact match, or at least 85\% similar by edit distance). A quote that is not there is marked ``not found''.
+  \item \textbf{Two runs compared:} disagreement between the runs is a review signal.
+  \item \textbf{Provenance:} model, version, prompt version and temperature stored with every suggestion.
+\end{itemize}
+
+\subsection{Review routing (stage 8)}
+A rule-based function turns all measured signals into a list of plain-language reasons, each naming the stage that caused it, and a review level:
+\begin{itemize}
+  \item \textbf{Required} if any reason is serious (answer not found, mostly illegible, marks resting on a doubtful line, runs disagree, invalid AI output\ldots);
+  \item \textbf{Recommended} if there is any other reason (answer location inferred, some writing not read\ldots);
+  \item \textbf{Routine} if there is no reason at all.
+\end{itemize}
+The level only orders the queue. \textbf{Even a routine suggestion waits for the teacher.} One important rule: if the marks rest on a quote taken from a low-confidence line, the answer always goes to required review, even when both grading runs agree, because two runs grading the same misread text will happily agree with each other.
+
+%% =====================================================================================================
+\section{Model training procedure}
+
+\subsection{Choosing the model}
+The recogniser had to (i) read verbatim, keeping the student's mistakes; (ii) run on a normal CPU; (iii) fine-tune on a free cloud GPU; (iv) give a usable confidence per line; and (v) have open weights. \textbf{TrOCR} met all five. It is a transformer: an image encoder looks at the line image in patches and a text decoder writes the text, one token at a time. We used two sizes: \textbf{small (62 M parameters)} and \textbf{base (334 M)}. Rejected alternatives: older CTC recognisers (less accurate or unavailable), page-level models (licence problems), open vision--language models (too slow on CPU, and they rewrite text from language priors) and commercial OCR (scans would leave the institution).
+
+\subsection{The procedure, step by step}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=5mm and 6mm]
+  \node[bx,text width=3.6cm] (d) {\textbf{1 Public data}\\GNHK phone photos\\CVL scanned writers};
+  \node[bx,text width=3.6cm,right=of d] (p) {\textbf{2 Prepare lines}\\rebuild lines; drop maths and printed lines; keep misspellings};
+  \node[bx,text width=3.6cm,right=of p] (s) {\textbf{3 Split by page}\\train / validation / test;\\CVL test writers unseen};
+  \node[ax,text width=3.6cm,below=of s] (f) {\textbf{4 Fine-tune}\\small and base on a Colab T4;\\keep best validation checkpoint};
+  \node[ax,text width=3.6cm,left=of f] (w) {\textbf{5 WiSE-FT}\\average pretrained and fine-tuned weights; choose $\alpha$};
+  \node[ax,text width=3.6cm,left=of w] (c) {\textbf{6 Calibrate}\\logistic regression turns token scores into confidence};
+  \node[ax,text width=3.6cm,below=of c] (t) {\textbf{7 Cascade threshold}\\when should base re-read? choose 0.8};
+  \node[bx,text width=3.6cm,right=of t] (x) {\textbf{8 Test once}\\GNHK test, CVL test,\\full pages};
+  \node[nx,text width=3.6cm,right=of x] (dep) {\textbf{9 Deploy}\\htr-service on the laptop CPU};
+  \draw[ar] (d)--(p); \draw[ar] (p)--(s); \draw[ar] (s)--(f); \draw[ar] (f)--(w); \draw[ar] (w)--(c);
+  \draw[ar] (c)--(t); \draw[ar] (t)--(x); \draw[ar] (x)--(dep);
+\end{tikzpicture}
+\caption{Training procedure. Blue steps were all decided on \emph{validation} data only; the test sets were used once, after every choice was fixed.}
+\end{figure}
+
+\subsubsection{Step 1--3: Data}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}P{1.6cm}P{4.6cm}P{4.2cm}L@{}}
+\toprule
+\textbf{Dataset} & \textbf{What it is} & \textbf{Size used} & \textbf{Role} \\
+\midrule
+GNHK & Phone photos of English handwriting from four continents; CC BY 4.0 & Train 5,401 lines (463 pages); validation 474 (52); test 1,906 (172) & Fine-tuning, model choice, main test \\
+CVL & Scanned handwriting of copied texts & Validation 216 lines (27 writers); test 566 lines (283 other writers) & Unseen-writer check; never trained on \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\begin{itemize}
+  \item GNHK labels words, so each line was \textbf{rebuilt from its word boxes} with the same preprocessing our pages get. 1,287 lines with maths, scribble or illegible tokens and 1,116 lines with printed words were dropped.
+  \item Labels \textbf{keep the writers' misspellings}, so a model that ``corrects'' spelling is counted as wrong. This matters for grading: a silently corrected misspelling could make a wrong answer look right.
+  \item GNHK has no writer IDs, so \textbf{pages} are the unit of every split. CVL's 283 test writers were never used for training or for any choice.
+  \item Our own collection (3 consenting contributors, 146 pages, 5,497 candidate lines) has \textbf{no verified transcriptions yet}, so it was \emph{not} used for training or for any accuracy figure.
+\end{itemize}
+
+\subsubsection{Step 4: Fine-tuning}
+Both models were fine-tuned on the 5,401 GNHK training lines with \textbf{AdamW, learning rate $3\times10^{-5}$, 10\% warm-up, weight decay 0.01, batch size 16} and mild augmentation. The checkpoint with the best validation error was kept. Training ran on the free \textbf{Google Colab T4 GPU}, using public data only.
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}P{1.8cm}LP{3.2cm}P{3.2cm}@{}}
+\toprule
+\textbf{Run} & \textbf{Setting} & \textbf{Time} & \textbf{GNHK test CER} \\
+\midrule
+E1 & small, 1 epoch, laptop CPU & about 85 min & 18.6\% \\
+E1-GPU & small, 8 epochs, T4 & 13.8 min (2,704 steps) & 14.2\% \\
+E3 & small, 16 epochs, T4 & 27.3 min & 15.2\% \\
+E4 & base, 8 epochs, T4 & 46.6 min & 13.2\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+Lessons: fine-tuning is the dominant effect; \textbf{8 epochs are enough} (16 was no better on validation, slightly worse on test); the larger model helps, but modestly (1.1 points for 5.4 times the parameters).
+
+\subsubsection{Step 5: WiSE-FT}
+Fine-tuning on phone photos made \emph{both} models worse on the CVL writers (small $+4.9$ points, base $+4.3$). The likely reason: CVL is clean scanned handwriting, like the data TrOCR was originally trained on, and fine-tuning on phone photos overwrote part of that ability.
+
+WiSE-FT fixes this \textbf{without any extra training}. Because the pretrained and fine-tuned models share the same architecture and starting point, we can mix every weight:
+\[
+  \theta_\alpha = (1-\alpha)\,\theta_{\text{pretrained}} + \alpha\,\theta_{\text{fine-tuned}}, \qquad \alpha\in[0,1].
+\]
+$\alpha=0$ is the original model, $\alpha=1$ the fine-tuned one. We tried $\alpha\in\{0, 0.25, 0.5, 0.75, 1\}$ and chose by a \textbf{rule written down before the sweep}: the lowest average of GNHK-validation and CVL-validation error, preferring the larger $\alpha$ when two are within 0.2 points. The rule chose $\alpha = 0.75$ for both sizes.
+
+\subsubsection{Step 6: Calibrating confidence}
+Raw token probabilities are over-confident. For each line we compute three features from the decoder: the mean log-probability of its tokens $\bar\ell$, the lowest token probability $p_{\min}$, and the line length $\lambda=\log(1+n_\text{chars})$. A \textbf{logistic regression} fitted on validation lines turns them into the probability that the line is read well:
+\[
+  \hat c = P(\text{line CER} \le 10\%) = \sigma\!\left(\beta_0+\beta_1\bar\ell+\beta_2 p_{\min}+\beta_3\lambda\right),\qquad \sigma(z)=\frac{1}{1+e^{-z}}.
+\]
+Because both models' confidences estimate the same thing, they can be compared directly in the cascade.
+
+\subsubsection{Step 7: Choosing the cascade threshold}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}CCCCC@{}}
+\toprule
+\textbf{Threshold} & \textbf{GNHK val CER} & \textbf{CVL val CER} & \textbf{Mean} & \textbf{Lines re-read by base} \\
+\midrule
+0.6 & 9.86\% & 8.69\% & 9.27 & 43\% / 34\% \\
+0.7 & 9.72\% & 8.50\% & 9.11 & 51\% / 47\% \\
+\textbf{0.8} & \textbf{9.49\%} & \textbf{8.46\%} & \textbf{8.97} & \textbf{66\% / 66\%} \\
+0.9 & 9.35\% & 8.28\% & 8.82 & 85\% / 88\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+0.8 is the lowest threshold within 0.2 points of the best. It matches the base model alone while the base model reads only about two thirds of the lines.
+
+\subsubsection{What we tried and rejected}
+\begin{itemize}
+  \item \textbf{int8 quantisation:} 33\% faster but error rose from 18.6\% to 29.3\%.
+  \item \textbf{Beam search:} no better than greedy decoding (13.23\% vs 13.20\%) and 50\% slower.
+  \item \textbf{16 epochs:} no better than 8.
+  \item \textbf{Crop cleaning:} better on perfect line crops but \emph{worse} on full pages ($+1.3$ points). Lesson: always check changes on full pages.
+\end{itemize}
+
+%% =====================================================================================================
+\section{The teacher's workflow}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=4mm and 5mm]
+  \node[bx,text width=2.5cm] (a) {\textbf{1 Create assessment}};
+  \node[bx,text width=2.5cm,right=of a] (b) {\textbf{2 Upload papers}};
+  \node[ax,text width=2.5cm,right=of b] (c) {\textbf{3 Automatic processing}};
+  \node[bx,text width=2.5cm,right=of c] (d) {\textbf{4 Review inbox}};
+  \node[nx,text width=2.5cm,below=of d] (e) {\textbf{5 Approve, edit or reject}};
+  \node[nx,text width=2.5cm,left=of e] (f) {\textbf{6 Final results and CSV}};
+  \node[bx,text width=2.5cm,left=of f] (g) {\textbf{Audit log of every action}};
+  \draw[ar] (a)--(b); \draw[ar] (b)--(c); \draw[ar] (c)--(d); \draw[ar] (d)--(e); \draw[ar] (e)--(f); \draw[ar] (f)--(g);
+\end{tikzpicture}
+\caption{Teacher workflow. Navy steps are the teacher's; the system never takes them.}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{Create an assessment.} The teacher enters questions, maximum marks, model answers and rubric criteria, or uploads the question paper and answer key and lets the AI draft them. Nothing is saved until the teacher has checked the draft and pressed \emph{Create assessment}.
+  \item \textbf{Upload papers.} Many PDFs or photos at once, one paper per student. Files are checked, de-duplicated and stored privately.
+  \item \textbf{Automatic processing.} The worker reads, locates and grades each paper in the background, with progress shown page by page.
+  \item \textbf{Review inbox.} Answers are sorted Required $\to$ Recommended $\to$ Routine, each with plain-language reasons.
+  \item \textbf{Side-by-side review.} Left: the original scan, with the lines of the selected answer outlined. Right: the transcription, criterion marks with explanations, evidence quotes marked \emph{verified} or \emph{not found}, the review reasons and the decision bar. The teacher can:
+  \begin{itemize}
+    \item \textbf{approve} the suggestion,
+    \item \textbf{edit} the marks (overall or per criterion),
+    \item \textbf{reject} it and enter their own marks, or
+    \item \textbf{correct the text} if a line was misread: only that question is re-graded, and the original machine reading is kept for the audit.
+  \end{itemize}
+  \item \textbf{Final results.} A student's total exists only when every question has a teacher decision. The CSV export contains approved marks only.
+\end{enumerate}
+
+\begin{remember}
+\textbf{Teacher authority is enforced in code, not just in the interface.} One function (\code{applyDecision}) is the only code path that writes a final mark. Bulk approval works only for routine, validly graded items, and each one is still recorded as a separate audited decision. Every change records who made it, when, and the before and after values.
+\end{remember}
+
+%% =====================================================================================================
+\newpage
+\section{Results}
+
+\subsection{How we measured}
+\textbf{Character error rate (CER)} is the share of characters the model got wrong, counting substitutions $S$, deletions $D$ and insertions $I$ against the $N$ characters of the correct text:
+\[
+  \text{CER} = \frac{S + D + I}{N}.
+\]
+\emph{Strict} CER counts case, punctuation and spelling; \emph{content} CER ignores case and punctuation (used for CVL, whose labels have no punctuation).
+\textbf{Expected calibration error (ECE)} measures how far confidence is from reality: lines are put in 10 confidence bins and, in each, the average confidence is compared with the share of lines actually read well:
+\[
+  \text{ECE} = \sum_{m=1}^{10}\frac{|B_m|}{n}\,\bigl|\text{acc}(B_m)-\text{conf}(B_m)\bigr|.
+\]
+\textbf{Mean absolute error (MAE)} compares AI-suggested marks $a_k$ with teacher marks $t_k$: $\text{MAE} = \frac{1}{n}\sum_k |a_k - t_k|$.
+
+\textbf{Rigour.} Every choice was made on validation data by a rule written down in advance; each test set was used once; 95\% confidence intervals come from bootstrap resampling (pages for GNHK, writers for CVL).
+
+\subsection{Reading accuracy}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=\textwidth, height=6.3cm, ymin=0, ymax=42, bar width=9pt,
+  symbolic x coords={Pre small,Pre base,FT small,FT base,WiSE small,WiSE base,Cascade}, xtick=data,
+  x tick label style={font=\small}, ylabel={CER (\%)},
+  nodes near coords, nodes near coords style={font=\scriptsize,/pgf/number format/.cd,fixed,precision=1},
+  legend style={at={(0.98,0.97)},anchor=north east,draw=none,font=\small}, legend cell align=left,
+  ymajorgrids, grid style={black!8}, axis line style={black!40}, enlarge x limits=0.08]
+\addplot[fill=navy,draw=none] coordinates {(Pre small,36.1) (Pre base,31.8) (FT small,14.2) (FT base,13.2) (WiSE small,14.1) (WiSE base,12.1) (Cascade,11.9)};
+\addlegendentry{GNHK test, 1,906 lines (strict)}
+\addplot[fill=accent,draw=none] coordinates {(Pre small,7.8) (Pre base,6.6) (FT small,12.7) (FT base,11.0) (WiSE small,9.6) (WiSE base,7.9) (Cascade,8.1)};
+\addlegendentry{CVL test, 283 unseen writers (content)}
+\end{axis}
+\end{tikzpicture}
+\caption{Reading error on the two held-out test sets. Lower is better.}
+\end{figure}
+\begin{itemize}
+  \item \textbf{Fine-tuning} cut GNHK error from 36.1\% to 14.2\% for the small model ($-21.9$ points, interval $[-25.6, -18.5]$) and reduced invented words by about three quarters.
+  \item \textbf{But} it made unseen CVL writers worse: 7.8\% $\to$ 12.7\% (small), 6.6\% $\to$ 11.0\% (base).
+  \item \textbf{WiSE-FT} (base) improved \emph{both}: CVL $-3.02$ points $[-3.51, -2.55]$ and GNHK $-1.05$ $[-1.45, -0.71]$. Both are statistically significant.
+  \item The \textbf{deployed cascade}: 11.9\% on GNHK test, 8.1\% on CVL test.
+  \item \textbf{Weakness:} spelling. The best model reproduces only 30\% of non-dictionary words exactly; the decoder tends to ``correct'' the writer. This is one reason review by the teacher is mandatory.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{wise_path_simple.png}
+\caption{Each model's path from pretrained to fine-tuned to WiSE-FT. Down and left is better on both axes.}
+\end{figure}
+
+\subsection{Full pages: where the error comes from}
+On 60 full GNHK test pages, the deployed system reaches \textbf{16.8\%} strict CER. Reading the same 601 lines from perfect, hand-drawn crops gives \textbf{9.6\%}. So
+\[
+  \frac{16.8 - 9.6}{16.8} \approx 43\%
+\]
+of full-page error comes from \textbf{finding} the lines, not reading them. A better recogniser alone cannot remove that part, which is why line finding is a first target for future work. (Our improved two-pass line finder raised line-finding precision by 9 points on test; its CER gain was not statistically significant.)
+
+\subsection{Confidence: can the teacher trust an unflagged line?}
+A line is ``badly wrong'' when more than 30\% of its characters are wrong.
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}LCC@{}}
+\toprule
+ & \textbf{GNHK test (same source)} & \textbf{CVL test (new source)} \\
+\midrule
+Lines flagged for checking & 35.3\% & 32.7\% \\
+\textbf{Unflagged lines that are badly wrong} & \textbf{2.2\%} & \textbf{0.8\%} \\
+\textbf{Badly wrong lines caught by the flag} & \textbf{90.5\%} & \textbf{93.5\%} \\
+Calibration error (ECE) & 0.066 & 0.213 \\
+Mean confidence vs actual share of good lines & 0.70 vs 0.65 & 0.74 vs 0.53 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\begin{itemize}
+  \item Calibration cut the deployed base model's ECE from \textbf{0.217 to 0.033} on GNHK test.
+  \item The flag works as a \textbf{filter for serious misreadings}.
+  \item \textbf{Honest caveat:} calibration fitted on GNHK is over-confident on CVL. So the application describes confidence as ``a guide'', not as a probability.
+\end{itemize}
+
+\subsection{End-to-end demonstration on real exam papers}
+10 handwritten answer sheets (40 pages) from a public Data Science exam dataset: 20 one-mark multiple-choice questions and 15 two-mark short answers per paper. The dataset's teacher marks were \emph{never} shown to the system; they are used only to compare with the AI's \emph{suggestions}.
+\begin{itemize}
+  \item All 10 papers read and graded in \textbf{24.7 minutes} on a laptop, \textbf{no failures}.
+  \item Short answers that received a suggestion (85 of 150): \textbf{MAE 0.76} marks out of 2; exact agreement \textbf{40\%}; within one mark \textbf{84\%}.
+  \item All \textbf{51} suggestions that were off by one mark or more were \textbf{flagged for review}.
+  \item Review levels: 195 required, 155 recommended, \textbf{0 routine}.
+\end{itemize}
+\textbf{What this does and does not show.} It shows the complete workflow runs on real, unseen papers and that no suggestion becomes a mark without a teacher. It does \emph{not} show that routing is selective (every answer was routed to review) or that grading is accurate in general (10 papers, one exam, one teacher). The AI's total (124 of 500) is far below the teacher's (264) mainly because answers that could not be located or read got \emph{no} suggestion, counted as zero here, and were left for the teacher.
+
+\subsection{Speed and testing}
+\begin{itemize}
+  \item \textbf{Laptop CPU:} two real 14--15 page papers (940 lines) took 37.8 minutes (2.42 s per line). The slow base model takes 81\% of reading time.
+  \item \textbf{Colab T4 GPU} (public data): 8.9 lines per second at full precision with identical output; \textbf{24.9 lines per second} at half precision with the same accuracy (11.89\% CER). That is about 60 times the laptop's 0.41 lines per second on the same test lines.
+  \item \textbf{Estimate} (not run end to end): 15 papers of 14--15 pages (about 7,000 lines) would take about 4.8 hours on the laptop. A GPU host is needed for large batches.
+  \item \textbf{Grading:} sending a paper's AI calls together halved grading time (30.5 s $\to$ 14.4 s) with identical marks.
+  \item \textbf{Automated tests:} \textbf{187 passing}: 102 server, 56 client, 29 handwriting service; clean type check.
+\end{itemize}
+
+%% =====================================================================================================
+\section{Applications and future work}
+\textbf{Applications} (intended uses; none trialled in an institution yet): first-pass marking in schools and colleges; helping university examiners through large semester batches; faster, transparent re-evaluation (scan, marks, evidence and audit side by side); quick feedback on coaching and mock tests; institutions that cannot send scans outside; searchable digitised answer scripts.
+
+\textbf{Future work:}
+\begin{enumerate}
+  \item Verify a sample of lines from our own students, measure accuracy on them, then fine-tune on them.
+  \item An agreement study with teachers, and tuning the review thresholds on real teacher decisions.
+  \item Online deployment with the handwriting service on a GPU.
+  \item Better line finding (about 43\% of full-page error).
+  \item Handwriting recognition for Hindi and Marathi.
+  \item Repeating the WiSE-FT experiment with more training seeds.
+\end{enumerate}
+
+\section{The project in five sentences (memorise this)}
+\begin{say}{Your elevator pitch}
+``Teachers spend most of their marking time reading handwriting and checking it against the scheme. We built a web application that reads handwritten answer sheets with our own fine-tuned recogniser, suggests marks per rubric criterion with quoted evidence, and flags anything doubtful. Reading and grading are separate, so every error can be traced, and student scans never leave our server. Our main research result is that WiSE-FT, a simple weight-averaging method, recovers the accuracy fine-tuning loses on new writers, and we measured how far the teacher can trust an unflagged line. Above all, the AI only suggests: every final mark is the teacher's decision.''
+\end{say}
+
+%% =====================================================================================================
+\newpage
+\part*{Part B \quad Presenting the project}
+\addcontentsline{toc}{part}{Part B: Presenting the project}
+
+\section{Slide-by-slide script}
+The deck has 17 slides and the script below runs about \textbf{16 minutes}. Speak to the examiners, not to the slide: the slide shows the numbers, you explain what they mean. If you present as a pair, a natural hand-over is after slide 9 (one person covers the problem, solution and system; the other covers the model, results and conclusion).
+
+\slidehead{1}{Title}{15 s}
+\begin{say}{Say}
+``Good morning. We are Jaydeep Kamble and Sakshi Kore, and our project is \emph{A Human-in-the-Loop Automated Grading System}: a web application that helps teachers mark handwritten answer sheets. The AI reads and suggests; the teacher decides every final mark.''
+\end{say}
+
+\slidehead{2}{Introduction}{1 min}
+\begin{say}{Say}
+``Marking handwritten scripts is slow. Take a teacher with five classes of forty students and a ten-question paper: that is about two thousand marking judgements for one exam. That number is an illustration, but the point is real: most of the time goes into reading handwriting and checking it against the scheme.
+
+Our system does four things. It \emph{reads} the handwriting with a recogniser we fine-tuned ourselves, on our own server. It \emph{suggests} marks for each rubric criterion, with evidence quoted from the student's answer. It \emph{flags} unclear readings and doubtful marks, with reasons. And the \emph{teacher decides}: they approve, edit or reject every mark. The AI never finalises one.''
+\end{say}
+
+\slidehead{3}{Problem statement}{45 s}
+\begin{say}{Say}
+``Formally: given the teacher's assessment with its rubric, and a batch of scanned handwritten answer sheets, suggest criterion-level marks backed by checked evidence, and flag uncertain cases, without student scans leaving the institution, and with every final mark decided by the teacher. The inputs are the assessment and one paper per student. The outputs are a traceable transcription, criterion marks with verified evidence, a review level with reasons, and a final mark that only the teacher can set.''
+\end{say}
+
+\slidehead{4}{Literature review}{1 min 15 s}
+\begin{say}{Say}
+``We focused on six core papers. Two are models: TrOCR, a transformer that reads single lines of text, and WiSE-FT, a way of fine-tuning without losing robustness. Four are studies of AI grading of handwritten exams.
+
+The pattern is clear. The model papers measure reading carefully, but only on clean benchmarks: TrOCR's 3.42\% error is on clean scanned lines. The grading papers measure grades, but none of them measures how well the handwriting was read. Agreement with human graders is moderate: an $R^2$ of 0.43 to 0.58 in one study, 46.7\% exact marks in another. And the system with the best reported accuracy, Pensieve, is a vendor's self-evaluation where teacher review is optional.''
+\end{say}
+
+\slidehead{5}{Research gaps}{1 min 15 s}
+\begin{say}{Say}
+``From this we identified eight gaps. The first four are technical. G1: reading and judging are mixed, so when a mark is wrong nobody knows whether the handwriting was misread or the answer misjudged. G2: recognisers are tested only on clean benchmarks. G3: WiSE-FT has been shown only for image classifiers, never for reading text. G4: confidence is not trustworthy; in one study the `confident' grades were still wrong about one time in four.
+
+The other four are about trust. G5: the teacher is optional, and confident marks are auto-accepted. G6: nobody checks the evidence the AI quotes. G7: every system sends student scans to an outside AI service. G8: evaluations use small samples and tune settings on the test data.''
+\end{say}
+
+\slidehead{6}{Proposed solution}{1 min 15 s}
+\begin{say}{Say}
+``Our solution is a ten-stage pipeline, and the key idea is that reading and grading are separate, stored stages. The blue stages are our own handwriting model on our own server: it finds the lines on each page and reads them. The grey stages are the system: checks in code, locating each question's answer, and the AI grader, which sees only typed text, never the scan. After grading, our code checks the AI's output: it verifies every quote, clamps marks to the rubric and compares two grading runs. Then each answer is routed for review with plain-language reasons. The navy stages are the teacher, the only one who can finalise a mark. Because every stage is stored, any error can be traced back to reading or to grading.''
+\end{say}
+
+\slidehead{7}{What the teacher does}{1 min}
+\begin{say}{Say}
+``From the teacher's side there are six steps. Create the assessment, either by typing the questions and rubric or by uploading the question paper and answer key and checking the AI's draft. Upload many papers at once. Processing runs in the background with live progress. The review inbox puts the answers that most need attention first. In the side-by-side review, the original scan is on the left with the read lines outlined, and the suggested marks and verified quotes are on the right; the teacher approves, edits or rejects. If a line was misread, the teacher can type the correct text and only that question is re-graded. Finally, results contain only teacher-approved marks, with a full audit trail and CSV export.''
+\end{say}
+
+\slidehead{8}{System architecture}{1 min 30 s}
+\begin{say}{Say}
+``The application is MERN: a React front end, an Express API on Node.js, and MongoDB. Two parts sit beside it. A separate background worker processes papers, because reading a long paper takes minutes and must never depend on one web request. When papers are uploaded, the API stores them privately and puts one job per paper in a queue in MongoDB. The worker claims a job with a lease, so if it crashes the job is retried, and because every stage is stored, a retry never repeats finished work or overwrites a teacher's decision.
+
+The second part is our handwriting service, written in Python because the model needs PyTorch. It runs only on our machine, so student scans never leave it. The Gemini API receives typed answer text only. Gemini sits behind one replaceable interface, so another AI provider can be swapped in. On security: hashed passwords, a secure session cookie, protection against cross-site requests, and every database query is limited to the teacher who owns the data.''
+\end{say}
+
+\slidehead{9}{Technology stack}{30 s}
+\begin{say}{Say}
+``The main technologies: React with TypeScript for the front end, Node.js and Express for the back end, MongoDB for the database, PyTorch with Hugging Face's TrOCR for our handwriting model, Google Gemini for grading, and Google Colab's free T4 GPU for training, using public data only.''
+\end{say}
+
+\slidehead{10}{Core research: our handwriting recogniser}{1 min 30 s}
+\begin{say}{Say}
+``Now the core research: our own recogniser. We started from TrOCR: an image encoder looks at the line image, and a text decoder writes out the text. We used a small model, 62 million parameters, and a base model, 334 million.
+
+Step two, we fine-tuned both on 5,401 lines of phone-photo handwriting from the GNHK dataset, for 8 epochs on a free T4 GPU. We kept the checkpoint with the best validation error.
+
+Step three: fine-tuning helped a lot on phone photos but hurt on new writers. WiSE-FT fixes that with no extra training: we simply average the weights of the original and fine-tuned models, using the formula on the slide. We chose $\alpha$ = 0.75 on validation data only.
+
+Step four, the cascade: the small, fast model reads every line, and the base model re-reads only the lines where the small model's calibrated confidence is below 0.8. That gives base-model accuracy for about two-thirds of its cost.''
+\end{say}
+
+\slidehead{11}{Results: reading accuracy}{1 min 15 s}
+\begin{say}{Say}
+``This chart shows character error rate, the share of characters read wrongly, on two test sets that were never used for training or for any choice. Navy is GNHK phone photos; blue is 283 writers the model has never seen.
+
+The off-the-shelf model gets 36.1\% of characters wrong on phone photos. Our deployed cascade gets 11.9\%, about a third of the error. On the unseen writers it reaches 8.1\%. Notice the middle bars: plain fine-tuning had made the unseen writers worse, 12.7\% and 11.0\%, and WiSE-FT brought them back down.''
+\end{say}
+
+\slidehead{12}{Key finding: WiSE-FT}{1 min}
+\begin{say}{Say}
+``This is our main research result. Each arrow is one model's path: from pretrained, to fine-tuned, to WiSE-FT. Down and to the left is better on both axes. Fine-tuning moves sharply left, much better on phone photos, but up: worse on new writers. WiSE-FT moves straight down, recovering most of that loss: 3.0 points for the base model, with a 95\% confidence interval of 2.6 to 3.5. And it also improved the phone-photo test, by 1.05 points, so there was no trade-off. The original WiSE-FT paper tested only image classifiers; we measured it on a handwriting recogniser.''
+\end{say}
+
+\slidehead{13}{Research gaps and our solutions}{1 min}
+\begin{say}{Say}
+``Going back to the eight gaps. Reading and grading are now separate stages, and we measured how page error splits between line finding and reading. We tested on phone photos, unseen writers and full pages. WiSE-FT is applied to handwriting. Line confidence is calibrated: calibration error fell from 0.217 to 0.033, and the flag catches over 90\% of badly misread lines. No mark is final without the teacher, and every action is audited. Every quote the AI gives is checked against the answer. Scans stay on our server. And every choice was made on validation data, with test sets used once. The first group is measured; the second is built into the application and covered by automated tests.''
+\end{say}
+
+\slidehead{14}{Applications}{40 s}
+\begin{say}{Say}
+``The system can support first-pass marking of tests and assignments in schools and colleges, and help university examiners through large semester batches, with every mark still approved by the examiner. Because the scan, marks, evidence and audit trail sit side by side, re-evaluation becomes faster and more transparent. It also suits coaching institutes and mock tests, institutions that cannot send scans outside, and producing searchable digital copies of answer scripts.''
+\end{say}
+
+\slidehead{15}{Future work}{45 s}
+\begin{say}{Say}
+``Next steps. First, verify a sample of our own students' handwriting, measure accuracy on it, and fine-tune on it. Second, a proper agreement study with teachers, and tuning the review thresholds on their real decisions. Third, online deployment on a GPU: reading is about 60 times faster on a T4 than on a laptop CPU. Fourth, better line finding, which causes about 43\% of full-page reading error. Fifth, handwriting in Indian scripts. And finally, repeating the WiSE-FT experiment with more training seeds.''
+\end{say}
+
+\slidehead{16}{Conclusion}{45 s}
+\begin{say}{Say}
+``To conclude, the project delivers three things. A research result: WiSE-FT, measured on a handwriting recogniser, recovers most of the accuracy that plain fine-tuning loses on unseen writers. Measured trust: we know where page errors come from and how rarely an unflagged line is badly wrong, so doubtful cases reach the teacher. And a working system: a complete MERN application, from uploaded scans to teacher-approved marks, audit trail and CSV export. Teachers get evidence-backed suggestions and a review queue for doubtful cases, while every final mark stays a human decision.''
+\end{say}
+
+\slidehead{17}{Thank you}{10 s}
+\begin{say}{Say}
+``Thank you.'' Then pause and wait for questions.
+\end{say}
+
+%% =====================================================================================================
+\section{Questions you are likely to be asked}
+
+\subsubsection{Why not just let Gemini or GPT read the handwriting?}
+Three reasons. (1) Privacy: the scans would leave the institution. (2) Measurability: with a separate recogniser we can measure reading error line by line and give each line a confidence; a combined model hides whether an error was reading or judging. (3) Faithfulness: large language models tend to ``correct'' spelling and wording, which can make a wrong answer look right. We kept Gemini vision only as a labelled baseline, off by default.
+
+\subsubsection{Why TrOCR?}
+It met all five requirements: verbatim reading, runs on a CPU, fine-tunes on a free T4, gives a per-line confidence from its token probabilities, and has open weights. It also had the best published handwriting accuracy among line recognisers with usable public weights.
+
+\subsubsection{What exactly is WiSE-FT, and why does it work?}
+It averages every weight of the original and fine-tuned model: $\theta = (1-\alpha)\theta_\text{pre} + \alpha\,\theta_\text{ft}$. Both models start from the same weights, so the average is still a good model. It keeps the general reading ability of the original and most of the specialisation from fine-tuning. It needs no extra training, only a choice of $\alpha$, which we made on validation data.
+
+\subsubsection{Why did fine-tuning make the CVL writers worse?}
+CVL is clean, scanned handwriting, similar to what TrOCR was originally trained on. Fine-tuning on phone photos specialised the model and overwrote part of that ability. That is exactly the problem WiSE-FT addresses.
+
+\subsubsection{How do you know you did not tune on the test set?}
+Every choice (epochs, $\alpha$, cascade threshold, line finder, calibration) was made on validation data by a rule written down before the results were seen. Each test set was used once per final comparison. CVL's 283 test writers were never used for anything else.
+
+\subsubsection{Is your confidence a real probability?}
+On the data it was calibrated on, nearly: calibration error 0.033. But it does not transfer: on CVL it is over-confident (0.74 predicted, 0.53 observed). So the application calls it ``a guide'', not a probability. What does hold on both sets is the flag: it catches over 90\% of badly misread lines.
+
+\subsubsection{What is character error rate?}
+The number of character edits (substitutions, deletions and insertions) needed to turn the model's text into the correct text, divided by the length of the correct text. 11.9\% means roughly one character in eight is wrong.
+
+\subsubsection{Your demo MAE is 0.76 out of 2. Is that good?}
+Be honest: it is a small demonstration, 10 papers from one exam, with 85 short answers that received a suggestion. 84\% were within one mark, and all 51 suggestions that were off by one mark or more were flagged for review. The point of the demonstration is that the workflow runs on real papers and nothing wrong becomes final silently, not that the AI grades as well as a teacher.
+
+\subsubsection{Why is the AI's total (124) so much lower than the teacher's (264)?}
+Answers the system could not locate or read received \emph{no} suggestion. They count as zero in that total, and they go to the teacher with a clear reason. The system leaves them to the teacher rather than guessing.
+
+\subsubsection{How do you stop the AI inventing evidence?}
+Every quote is searched for in the student's transcription: an exact match, or a match at least 85\% similar by edit distance. A quote that is not there is shown as ``not found in the answer'' and the answer is routed to review.
+
+\subsubsection{What if the AI returns rubbish or the service is down?}
+The output must match a strict schema; anything incomplete is rejected, never patched. There are two attempts per model, then a fallback model. If all fail, the answer gets ``AI output invalid'' and goes to required review. Nothing fails silently.
+
+\subsubsection{Can the AI ever finalise a mark?}
+No. One function is the only code path that writes a final mark, and it requires a signed-in teacher's decision. Even bulk approval works only on routine items and records each one as a separate audited decision.
+
+\subsubsection{What happens if the worker crashes in the middle of a batch?}
+Jobs live in MongoDB with a lease. If the worker stops, the lease expires and the job is retried. Every stage's output is stored, so a retry reuses the stored reading and never overwrites a teacher's decision.
+
+\subsubsection{Why MongoDB as the queue instead of Redis or Kafka?}
+At this scale it is enough, it survives restarts, and it avoids running extra infrastructure. Adding Redis or Kafka would add complexity without a measured need.
+
+\subsubsection{How accurate is it on your own students' handwriting?}
+We do not know yet, and we say so. We collected 5,497 candidate lines from three consenting contributors, but none has a verified transcription yet, so we report no accuracy on them. The model's confidence on that writing was clearly lower, and the system routed every answer to required review rather than hiding it. Verifying those lines is our first item of future work.
+
+\subsubsection{How fast is it?}
+On a laptop CPU, about 2.4 seconds per line: 37.8 minutes for two 14--15 page papers; the 10-paper demonstration took 24.7 minutes. On a T4 GPU at half precision it reads 24.9 lines per second with the same accuracy, about 60 times faster on the same test lines.
+
+\subsubsection{Does it work for Hindi or Marathi?}
+Grading of \emph{typed} Hindi, Marathi and Gujarati answers was tested on 25 answers we constructed ourselves: all received the intended marks, and all 37 evidence quotes were verified. Reading Indian-script \emph{handwriting} is not supported; such answers are routed to the teacher. It is listed as future work.
+
+\subsubsection{What is actually new in your project?}
+The research contribution is measuring WiSE-FT on a handwriting recogniser, and measuring how far a teacher can trust the reading (the 43\% line-finding share, the flag results, and the fact that calibration does not transfer). The application itself is engineering integration of existing components; we do not claim it is novel in itself.
+
+\subsubsection{How is the system secured?}
+bcrypt password hashes, a session token in an HttpOnly cookie, a custom header against cross-site request forgery, owner checks on every query, file types checked from their content, scans never served publicly, secrets only in environment files, and spreadsheet-formula injection blocked in CSV exports.
+
+\subsubsection{How did you test it?}
+187 automated tests pass: 102 on the server (including API integration tests with an in-memory database), 56 on the client and 29 in the handwriting service, plus a clean type check across the code base.
+
+%% =====================================================================================================
+\section{Things not to claim}
+\begin{remember}
+\begin{itemize}
+  \item \textbf{Do not say} the AI marks as well as, or more fairly than, a teacher. We have no study that shows this.
+  \item \textbf{Do not say} the confidence is a probability. It is calibrated on one dataset and is ``a guide''.
+  \item \textbf{Do not give} an accuracy figure for your own students' handwriting. None has been measured.
+  \item \textbf{Do not say} the review routing is selective. In the demonstration every answer was routed to review.
+  \item \textbf{Do not say} you were ``the first'' to use WiSE-FT for handwriting. Say ``the WiSE-FT paper tested only image classifiers; we measured it on a handwriting recogniser.''
+  \item \textbf{Do not call} the 4.8-hour or 5-minute batch times measurements. They are estimates from measured speeds.
+  \item \textbf{Do not say} the system is deployed online. It runs locally; online GPU deployment is future work.
+  \item \textbf{Do not say} the system reads Hindi or Marathi handwriting. Only typed Indian-language answers were tested for grading.
+  \item \textbf{Remember} the WiSE-FT result comes from one training seed.
+\end{itemize}
+\end{remember}
+
+%% =====================================================================================================
+\newpage
+\section{Key numbers at a glance}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}P{6.2cm}L@{}}
+\toprule
+\textbf{What} & \textbf{Number} \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{\color{accent}Data and training}} \\
+Training lines (GNHK) & 5,401 lines, 463 pages \\
+Test sets & GNHK 1,906 lines; CVL 566 lines from 283 unseen writers \\
+Models & TrOCR small 62 M, base 334 M parameters \\
+Training settings & AdamW, lr $3\times10^{-5}$, 10\% warm-up, weight decay 0.01, batch 16, 8 epochs \\
+Training time on a T4 & small 13.8 min; base 46.6 min \\
+WiSE-FT weight & $\alpha = 0.75$ (chosen on validation) \\
+Cascade threshold & 0.8 (base re-reads about 66\% of lines) \\
+\multicolumn{2}{@{}l}{\textbf{\color{accent}Reading results}} \\
+GNHK test CER & 36.1\% pretrained small $\to$ 14.2\% fine-tuned $\to$ \textbf{11.9\% deployed cascade} \\
+CVL test CER & 6.6\% pretrained base $\to$ 11.0\% fine-tuned $\to$ 7.9\% WiSE-FT; cascade 8.1\% \\
+WiSE-FT gain (base) & CVL $-3.0$ points $[-3.5, -2.6]$; GNHK $-1.05$ $[-1.45, -0.71]$ \\
+Full pages & 16.8\% CER vs 9.6\% from perfect crops: \textbf{43\%} of error from line finding \\
+\multicolumn{2}{@{}l}{\textbf{\color{accent}Confidence}} \\
+Calibration error (ECE), base model & 0.217 $\to$ \textbf{0.033} \\
+Badly wrong lines caught by the flag & 90.5\% (GNHK), 93.5\% (CVL) \\
+Unflagged lines badly wrong & 2.2\% (GNHK), 0.8\% (CVL) \\
+ECE on the new source & 0.213 (does not transfer) \\
+\multicolumn{2}{@{}l}{\textbf{\color{accent}End-to-end demonstration}} \\
+Batch & 10 papers, 40 pages, 24.7 min on a laptop, 0 failures \\
+Short-answer agreement & MAE 0.76 of 2; exact 40\%; within one mark 84\% (85 answers) \\
+Large errors flagged & all 51 \\
+Review levels & 195 required, 155 recommended, 0 routine \\
+\multicolumn{2}{@{}l}{\textbf{\color{accent}Speed and tests}} \\
+Laptop CPU & 0.41 lines/s on test lines; 2.42 s/line on real papers \\
+T4 GPU & 8.9 lines/s (fp32), 24.9 lines/s (fp16), about 60$\times$ the laptop \\
+Grading & 30.5 s $\to$ 14.4 s when a paper's AI calls are sent together \\
+Automated tests & 187 passing (102 server, 56 client, 29 Python) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

@@ -1,7 +1,8 @@
-"""Builds docs/GradeWise_AI_Presentation.pptx (16:9) with python-pptx.
+"""Builds docs/GradeWise_AI_Presentation_v2.pptx (16:9, 17 slides) with python-pptx.
 
-Every number is a measured result from the project records (see build_report.py); estimates are labelled.
-Run:  python docs/report/figures.py && python docs/report/build_deck.py
+Simple theme: navy + one blue accent, with greys. Every number is a measured result from the final report
+(docs/report/latex); the one illustrative example is labelled.
+Run:  python docs/report/figures.py && python docs/report/deck_figures.py && python docs/report/build_deck.py
 """
 from __future__ import annotations
 
@@ -13,25 +14,21 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Emu, Inches, Pt
+from pptx.util import Inches, Pt
 
 HERE = Path(__file__).resolve().parent
 FIG = HERE / "figures"
-OUT = HERE.parent / "GradeWise_AI_Presentation.pptx"
+OUT = HERE.parent / "GradeWise_AI_Presentation_v2.pptx"
+PROJECT = "A Human-in-the-Loop Automated Grading System"
 
-NAVY = RGBColor(0x14, 0x1A, 0x33)
-INK = RGBColor(0x1B, 0x1F, 0x3B)
-MUTED = RGBColor(0x5B, 0x60, 0x75)
-LIGHT = RGBColor(0xF4, 0xF5, 0xFA)
+NAVY = RGBColor(0x1F, 0x2A, 0x44)     # colour 1: titles, headings, dark slides
+ACCENT = RGBColor(0x2E, 0x6B, 0xC6)   # colour 2: highlights, numbers, chart series
+GREY = RGBColor(0x5B, 0x65, 0x77)     # body text
+LIGHT = RGBColor(0xF3, 0xF5, 0xF8)    # card fill
+TINT = RGBColor(0xE6, 0xEE, 0xF9)     # accent card fill
+RULE = RGBColor(0xD9, 0xDE, 0xE6)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
-INDIGO = RGBColor(0x5B, 0x5B, 0xD6)
-INDIGO_T = RGBColor(0xEC, 0xEC, 0xFD)
-BLUE = RGBColor(0x25, 0x7D, 0xE0)
-ORANGE = RGBColor(0xF4, 0x72, 0x30)
-ORANGE_T = RGBColor(0xFD, 0xEB, 0xDF)
-TEAL = RGBColor(0x00, 0x8F, 0x72)
-TEAL_T = RGBColor(0xDD, 0xF5, 0xEE)
-SOFT = RGBColor(0xC9, 0xCC, 0xE8)
+PALE = RGBColor(0xB8, 0xC4, 0xD9)     # text on navy
 FONT = "Calibri"
 
 prs = Presentation()
@@ -39,13 +36,7 @@ prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
 BLANK = prs.slide_layouts[6]
 
 
-def bg(slide, color):
-    fill = slide.background.fill
-    fill.solid()
-    fill.fore_color.rgb = color
-
-
-def text(slide, x, y, w, h, runs, size=16, color=INK, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP,
+def text(slide, x, y, w, h, runs, size=16, color=NAVY, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP,
          name=None, spacing=4):
     """runs: str, or list of paragraphs; a paragraph is a str or a list of (text, {opts}) runs."""
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
@@ -65,7 +56,7 @@ def text(slide, x, y, w, h, runs, size=16, color=INK, bold=False, align=PP_ALIGN
             r = p.add_run()
             r.text = t
             f = r.font
-            f.name = o.get("font", FONT)
+            f.name = FONT
             f.size = Pt(o.get("size", size))
             f.bold = o.get("bold", bold)
             f.italic = o.get("italic", False)
@@ -73,7 +64,7 @@ def text(slide, x, y, w, h, runs, size=16, color=INK, bold=False, align=PP_ALIGN
     return tb
 
 
-def bullets(slide, x, y, w, h, items, size=15, color=INK, gap=6):
+def bullets(slide, x, y, w, h, items, size=15, color=GREY, gap=8):
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
@@ -82,37 +73,32 @@ def bullets(slide, x, y, w, h, items, size=15, color=INK, gap=6):
         p.space_after = Pt(gap)
         runs = [(it, {})] if isinstance(it, str) else it
         r0 = p.add_run()
-        r0.text = "•  "
-        r0.font.size, r0.font.color.rgb, r0.font.name = Pt(size), INDIGO, FONT
+        r0.text = "■  "
+        r0.font.size, r0.font.color.rgb, r0.font.name = Pt(size - 5), ACCENT, FONT
         for t, o in runs:
             r = p.add_run()
             r.text = t
             r.font.name, r.font.size = FONT, Pt(size)
             r.font.bold = o.get("bold", False)
-            r.font.color.rgb = o.get("color", color)
+            r.font.color.rgb = NAVY if o.get("bold") else color
     return tb
 
 
-def card(slide, x, y, w, h, fill=LIGHT, line=None, radius=0.06):
-    s = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
-    s.adjustments[0] = radius
+def rect(slide, x, y, w, h, fill=LIGHT, line=None, shape=MSO_SHAPE.RECTANGLE):
+    s = slide.shapes.add_shape(shape, Inches(x), Inches(y), Inches(w), Inches(h))
     s.fill.solid()
     s.fill.fore_color.rgb = fill
     if line is None:
         s.line.fill.background()
     else:
         s.line.color.rgb = line
-        s.line.width = Pt(1.25)
+        s.line.width = Pt(1)
     s.shadow.inherit = False
     return s
 
 
-def circle(slide, x, y, d, label, fill=INDIGO, color=WHITE, size=16):
-    s = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(x), Inches(y), Inches(d), Inches(d))
-    s.fill.solid()
-    s.fill.fore_color.rgb = fill
-    s.line.fill.background()
-    s.shadow.inherit = False
+def num(slide, x, y, d, label, fill=ACCENT, size=14):
+    s = rect(slide, x, y, d, d, fill=fill, shape=MSO_SHAPE.OVAL)
     tf = s.text_frame
     tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
     tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -120,21 +106,36 @@ def circle(slide, x, y, d, label, fill=INDIGO, color=WHITE, size=16):
     p.alignment = PP_ALIGN.CENTER
     r = p.add_run()
     r.text = label
-    r.font.size, r.font.bold, r.font.color.rgb, r.font.name = Pt(size), True, color, FONT
+    r.font.size, r.font.bold, r.font.color.rgb, r.font.name = Pt(size), True, WHITE, FONT
     return s
 
 
-def title(slide, t, sub=None, dark=False):
-    text(slide, 0.6, 0.42, 12.1, 0.75, [[(t, {"bold": True})]], size=32, color=WHITE if dark else INK,
-         name="Title")
-    if sub:
-        text(slide, 0.6, 1.12, 12.1, 0.45, sub, size=16, color=SOFT if dark else MUTED, name="Subtitle")
+def card(slide, x, y, w, h, fill=LIGHT, bar=True):
+    """Flat card with a thin accent bar on the left."""
+    rect(slide, x, y, w, h, fill=fill)
+    if bar:
+        rect(slide, x, y, 0.06, h, fill=ACCENT)
 
 
-def footer(slide, n, dark=False):
-    text(slide, 0.6, 7.05, 8, 0.3, "GradeWise AI · final-year engineering project", size=10,
-         color=SOFT if dark else MUTED)
-    text(slide, 11.7, 7.05, 1.0, 0.3, str(n), size=10, color=SOFT if dark else MUTED, align=PP_ALIGN.RIGHT)
+def new(t=None, sub=None, dark=False):
+    s = prs.slides.add_slide(BLANK)
+    s.background.fill.solid()
+    s.background.fill.fore_color.rgb = NAVY if dark else WHITE
+    n = len(prs.slides)
+    if t:
+        text(s, 0.6, 0.4, 12.1, 0.7, [[(t, {"bold": True})]], size=30, color=WHITE if dark else NAVY, name="Title")
+        rect(s, 0.64, 1.12, 0.8, 0.05, fill=ACCENT)
+        if sub:
+            text(s, 0.6, 1.25, 12.1, 0.45, sub, size=16, color=PALE if dark else GREY, name="Subtitle")
+    if not dark:
+        rect(s, 0.6, 6.98, 12.13, 0.012, fill=RULE)
+        text(s, 0.6, 7.03, 8, 0.3, PROJECT, size=10, color=GREY)
+        text(s, 11.7, 7.03, 1.0, 0.3, str(n), size=10, color=GREY, align=PP_ALIGN.RIGHT)
+    return s
+
+
+def notes(s, t):
+    s.notes_slide.notes_text_frame.text = t
 
 
 def picture(slide, name, x, y, w=None, h=None):
@@ -146,246 +147,209 @@ def picture(slide, name, x, y, w=None, h=None):
     return slide.shapes.add_picture(str(FIG / name), Inches(x), Inches(y), **kw)
 
 
-def new(dark=False):
-    s = prs.slides.add_slide(BLANK)
-    bg(s, NAVY if dark else WHITE)
-    return s
+def table(slide, x, y, w, col_w, header, rows, row_h=0.62, size=13, first_bold=True):
+    tbl = slide.shapes.add_table(len(rows) + 1, len(header), Inches(x), Inches(y), Inches(w),
+                                 Inches(row_h * (len(rows) + 1))).table
+    for j, cw in enumerate(col_w):
+        tbl.columns[j].width = Inches(cw)
+    for i in range(len(rows) + 1):
+        tbl.rows[i].height = Inches(row_h)
+        for j in range(len(header)):
+            cell = tbl.cell(i, j)
+            val = header[j] if i == 0 else rows[i - 1][j]
+            cell.text = ""
+            cell.margin_left = cell.margin_right = Inches(0.1)
+            p = cell.text_frame.paragraphs[0]
+            r = p.add_run()
+            r.text = val
+            r.font.name, r.font.size = FONT, Pt(size)
+            r.font.bold = i == 0 or (first_bold and j == 0)
+            r.font.color.rgb = WHITE if i == 0 else (NAVY if j == 0 else GREY)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = NAVY if i == 0 else (LIGHT if i % 2 == 0 else WHITE)
+    return tbl
 
 
-N = [0]
-
-
-def nxt():
-    N[0] += 1
-    return N[0]
-
-
-# ---------------------------------------------------------------------------------------------- 1 title
+# ============================================================================================ 1 title
 s = new(dark=True)
-n = nxt()
-text(s, 0.7, 1.55, 6.4, 0.5, "FINAL-YEAR ENGINEERING PROJECT", size=13, color=SOFT, bold=True)
-text(s, 0.7, 2.05, 6.4, 1.1, [[("GradeWise AI", {"bold": True})]], size=54, color=WHITE)
-text(s, 0.7, 3.2, 6.2, 1.5, "AI-assisted marking of handwritten answer sheets — with our own handwriting "
-     "recogniser, checked evidence, and the teacher in charge of every mark", size=20, color=SOFT)
-text(s, 0.7, 5.2, 6.2, 0.9, [[("AI suggests.  ", {"bold": True, "color": WHITE}),
-                              ("The teacher decides.", {"bold": True, "color": RGBColor(0x9D, 0x9C, 0xF8)})]],
-     size=22)
-text(s, 0.7, 6.45, 6, 0.4, "December 2026", size=13, color=SOFT)
-pic = picture(s, "app_signin.jpg", 7.35, 1.6, w=5.4)
-pic.line.color.rgb = RGBColor(0x33, 0x3A, 0x60)
-text(s, 7.35, 5.05, 5.4, 0.4, "The application's sign-in screen (React front end)", size=11, color=SOFT)
-s.notes_slide.notes_text_frame.text = (
-    "GradeWise AI is a web application that helps teachers mark handwritten exam scripts. It reads the handwriting "
-    "with a model we trained ourselves, suggests marks against the teacher's rubric with quoted evidence, flags "
-    "anything uncertain, and never lets a mark become final without the teacher.")
+rect(s, 0, 0, 0.18, 7.5, fill=ACCENT)
+text(s, 0.9, 1.7, 11, 0.45, "FINAL-YEAR ENGINEERING PROJECT", size=14, color=PALE, bold=True)
+text(s, 0.9, 2.2, 11.5, 1.9, [[(PROJECT, {"bold": True})]], size=48, color=WHITE)
+text(s, 0.9, 3.95, 10.5, 0.9, "AI-assisted marking of handwritten answer sheets, with the teacher in charge "
+     "of every final mark", size=20, color=PALE)
+rect(s, 0.95, 5.05, 0.8, 0.05, fill=ACCENT)
+text(s, 0.9, 5.3, 6, 0.4, "Project by", size=14, color=PALE)
+text(s, 0.9, 5.7, 6, 0.9, [[("Jaydeep Kamble", {"bold": True})], [("Sakshi Kore", {"bold": True})]], size=20,
+     color=WHITE, spacing=2)
+notes(s, "A web application that helps teachers mark handwritten exam scripts. It reads the handwriting with a "
+         "model we trained ourselves, suggests marks against the teacher's rubric with quoted evidence, flags "
+         "anything uncertain, and never lets a mark become final without the teacher.")
 
-# ---------------------------------------------------------------------------------------------- 2 problem
-s = new()
-n = nxt()
-title(s, "Why we built it", "Marking handwritten scripts is slow — and today's AI graders have blind spots")
-card(s, 0.6, 1.8, 3.7, 4.9, fill=INDIGO_T)
-text(s, 0.85, 2.05, 3.3, 0.5, "The workload", size=18, bold=True, color=INDIGO)
-text(s, 0.85, 2.6, 3.3, 1.3, [[("2,000", {"bold": True, "size": 54, "color": INK})]])
-text(s, 0.85, 3.75, 3.2, 2.7, "marking judgements in one exam for a teacher with 5 classes × 40 students × 10 "
+# ============================================================================================ 2 introduction
+s = new("Introduction", "Marking handwritten scripts is slow; our system takes over the reading and the first judgement")
+card(s, 0.6, 1.95, 3.8, 4.75, fill=TINT)
+text(s, 0.9, 2.15, 3.3, 0.4, "THE WORKLOAD", size=13, bold=True, color=ACCENT)
+text(s, 0.9, 2.55, 3.3, 1.1, [[("2,000", {"bold": True, "size": 54})]])
+text(s, 0.9, 3.7, 3.3, 2.8, "marking judgements in one exam for a teacher with 5 classes × 40 students × 10 "
      "questions (example). Most of the time goes into reading handwriting and checking it against the scheme.",
-     size=15, color=MUTED)
-probs = [("1", "Reading and judging are mixed", "When an AI mark is wrong, nobody can tell whether the handwriting was misread or the answer misjudged."),
-         ("2", "Confidence is not trustworthy", "Scores come from repeated runs; in one study the confident group was still wrong about 1 time in 4."),
-         ("3", "The teacher is optional", "Systems propose auto-finalising confident marks; no audit trail of who approved what."),
-         ("4", "Student scans leave the school", "Every published system sends the scans to an outside AI service.")]
-for i, (k, h, b) in enumerate(probs):
-    y = 1.8 + i * 1.25
-    circle(s, 4.75, y + 0.12, 0.55, k, fill=ORANGE)
-    text(s, 5.5, y + 0.02, 7.2, 0.45, h, size=18, bold=True)
-    text(s, 5.5, y + 0.47, 7.2, 0.7, b, size=14, color=MUTED)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "The 2,000 figure is an illustrative example, not a measurement. The four problems come from our literature "
-    "survey of four AI-grading studies (Kortemeyer 2024, Liu 2024, Caraeni 2025, Pensieve 2025).")
+     size=15, color=GREY)
+does = [("Reads", "the handwriting with our own fine-tuned recogniser, on our own server"),
+        ("Suggests", "marks for each rubric criterion, with evidence quoted from the student's answer"),
+        ("Flags", "unclear readings and doubtful marks, with reasons, for the teacher to check"),
+        ("Teacher decides", "approve, edit or reject every mark; the AI never finalises one")]
+for i, (h, b) in enumerate(does):
+    y = 1.95 + i * 1.2
+    num(s, 4.85, y + 0.1, 0.55, str(i + 1), fill=NAVY if i == 3 else ACCENT)
+    text(s, 5.65, y + 0.02, 7.0, 0.45, h, size=19, bold=True)
+    text(s, 5.65, y + 0.47, 7.0, 0.6, b, size=15, color=GREY)
+notes(s, "The 2,000 figure is an illustrative example, not a measurement. The system reads the handwriting with a "
+         "model we trained ourselves, suggests rubric marks with quoted evidence, flags anything uncertain, and "
+         "never lets a mark become final without the teacher.")
 
-# ---------------------------------------------------------------------------------------------- 3 prior work table
-s = new()
-n = nxt()
-title(s, "What published AI graders check — and what they don't", "Survey of four grading systems for handwritten exams [3]–[6]")
-cols = ["System", "Reading accuracy measured", "Confidence calibrated", "Teacher decides every mark",
-        "AI evidence checked", "Scans stay on own machine"]
-rows = [["Kortemeyer et al. 2024", "✗", "✗", "✗", "✗", "partly"],
-        ["Liu et al. 2024", "✗", "✗", "✗ (83% auto)", "✗", "✗"],
-        ["Caraeni et al. 2025", "✗", "✗", "✗", "✗", "✗"],
-        ["Pensieve Grader 2025", "✗", "not described", "optional", "not described", "not stated"],
-        ["GradeWise AI (ours)", "✓ 3 test sets", "✓ measured", "✓ enforced in code", "✓ quotes verified", "✓ only text leaves"]]
-tbl = s.shapes.add_table(len(rows) + 1, len(cols), Inches(0.6), Inches(1.85), Inches(12.1), Inches(4.4)).table
-widths = [2.9, 1.84, 1.84, 1.84, 1.84, 1.84]
-for j, w in enumerate(widths):
-    tbl.columns[j].width = Inches(w)
-for i in range(len(rows) + 1):
-    tbl.rows[i].height = Inches(0.7)
-    for j in range(len(cols)):
-        cell = tbl.cell(i, j)
-        val = cols[j] if i == 0 else rows[i - 1][j]
-        cell.text = ""
-        p = cell.text_frame.paragraphs[0]
-        p.alignment = PP_ALIGN.LEFT if j == 0 else PP_ALIGN.CENTER
-        r = p.add_run()
-        r.text = val
-        ours = i == len(rows)
-        r.font.name = "Segoe UI Symbol" if val[:1] in "✓✗" else FONT
-        r.font.size = Pt(13 if i else 13)
-        r.font.bold = i == 0 or ours or j == 0
-        r.font.color.rgb = WHITE if i == 0 else (TEAL if (ours and j) else (ORANGE if val.startswith("✗") else INK))
-        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-        cell.fill.solid()
-        cell.fill.fore_color.rgb = NAVY if i == 0 else (TEAL_T if ours else (LIGHT if i % 2 else WHITE))
-text(s, 0.6, 6.4, 12.1, 0.5, "Model papers: TrOCR [1] is tested only on clean scanned lines (IAM); WiSE-FT [2] only on "
-     "image classification. Sources: team literature survey §8.", size=12, color=MUTED)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "This table is from our literature survey. None of the four grading systems measures how well the handwriting "
-    "was read, none calibrates confidence, and none makes the teacher's decision mandatory.")
+# ============================================================================================ 3 problem statement
+s = new("Problem statement")
+card(s, 0.6, 1.5, 12.13, 1.75, fill=TINT)
+text(s, 0.95, 1.62, 11.5, 1.55, "Given a teacher's assessment with its rubric and a batch of scanned handwritten "
+     "answer sheets, suggest criterion-level marks backed by checked evidence and flag uncertain cases, without "
+     "student scans leaving the institution, and with every final mark decided by the teacher.",
+     size=19, color=NAVY, anchor=MSO_ANCHOR.MIDDLE)
+text(s, 0.6, 3.55, 5.9, 0.45, "Inputs", size=18, bold=True)
+bullets(s, 0.6, 4.05, 5.9, 2.8, [
+    "Assessment: questions, maximum marks, model answers and rubric criteria",
+    "Student papers: one PDF or set of photos per student"], size=15)
+text(s, 6.85, 3.55, 5.9, 0.45, "Outputs, per student and question", size=18, bold=True)
+bullets(s, 6.85, 4.05, 5.9, 2.8, [
+    "Transcription, each line with its page, box and confidence",
+    "Criterion marks with explanation and verified evidence",
+    "Review level with plain-language reasons",
+    "Final mark only after the teacher's decision"], size=15)
+notes(s, "Inputs: the assessment and one paper per student. Outputs: a traceable transcription, criterion marks "
+         "with checked evidence, a review level, and a final mark that only the teacher can set.")
 
-# ---------------------------------------------------------------------------------------------- 4 gaps
-s = new()
-n = nxt()
-title(s, "Eight research gaps — and how GradeWise AI fills each", "G1–G4 technical · G5–G8 trust, privacy and evidence")
-gaps = [("G1", "Reading vs judging mixed", "Separate stored stages; page error split: 43% line finding"),
-        ("G2", "Only clean benchmarks", "Tested on phone photos, 283 unseen writers, full pages"),
-        ("G3", "WiSE-FT untested for text", "Applied to a handwriting model: −3 CER points on unseen writers"),
-        ("G4", "Untrustworthy confidence", "Calibrated; only 2.2% / 0.8% of unflagged lines badly wrong"),
-        ("G5", "Teacher optional", "No mark final without a signed-in teacher; full audit trail"),
-        ("G6", "Explanations unchecked", "Every quote verified against the answer (37/37, 4 scripts)"),
-        ("G7", "Scans leave the school", "Own recogniser on own server; only typed text goes to the AI"),
-        ("G8", "Weak evaluation", "Validation-only choices, bootstrap intervals, model version pinned")]
+# ============================================================================================ 4 literature
+s = new("Literature review", "Six core papers: two recognition models and four AI-grading studies of handwritten exams")
+table(s, 0.6, 1.9, 12.13, [2.9, 2.55, 3.4, 3.28], ["Paper", "Approach", "Key result", "Main limitation"], [
+    ["TrOCR (Li et al., 2023)", "Reads single text lines", "CER 3.42% on IAM (base model)", "One clean benchmark; no confidence"],
+    ["WiSE-FT (Wortsman et al., 2022)", "Robust fine-tuning", "Shifted-data accuracy 68.6% → 76.9%", "Image classification only"],
+    ["Kortemeyer et al., 2024", "Transcribe, then grade", "R² 0.43–0.58 vs TAs (252 students)", "Reading error never measured"],
+    ["Liu et al., 2024", "Transcribe, grade, filter", "Accuracy 0.59–0.62 (54 students)", "Unreadable answers discarded"],
+    ["Caraeni et al., 2025", "Grade straight from the image", "46.7% exact marks (18 students)", "Tiny sample; reading and judging mixed"],
+    ["Pensieve (Yang et al., 2025)", "Deployed grading platform", "95.4% on high-confidence grades", "Vendor self-evaluation; review optional"]],
+      row_h=0.62, size=13)
+notes(s, "Two model papers: TrOCR for line recognition and WiSE-FT for fine-tuning without losing robustness. Four "
+         "AI-grading studies of handwritten exams. Model papers are measured carefully but only on clean benchmarks; "
+         "grading papers report grade agreement but never how well the handwriting was read.")
+
+# ============================================================================================ 5 research gaps
+s = new("Research gaps", "What none of the six papers does")
+gaps = [("G1", "Reading and judging mixed", "No grading study reports a transcription error rate"),
+        ("G2", "Clean benchmarks only", "Recognisers tested on clean, pre-cut lines"),
+        ("G3", "Robust fine-tuning untested for text", "WiSE-FT shown only for image classifiers"),
+        ("G4", "Untrustworthy confidence", "In one study the 'confident' grades were still wrong about 1 time in 4"),
+        ("G5", "Teacher authority optional", "Confident marks auto-accepted; no record of who approved each mark"),
+        ("G6", "Explanations unchecked", "No one verifies the evidence the AI quotes"),
+        ("G7", "Data leaves the institution", "Every system sends student scans to an outside AI service"),
+        ("G8", "Weak evaluation", "Small samples; settings tuned on the test data")]
 for i, (g, h, b) in enumerate(gaps):
     r, c = divmod(i, 4)
-    x, y = 0.6 + c * 3.08, 1.85 + r * 2.5
-    card(s, x, y, 2.88, 2.3, fill=INDIGO_T if i < 4 else TEAL_T)
-    circle(s, x + 0.22, y + 0.22, 0.62, g, fill=INDIGO if i < 4 else TEAL, size=15)
-    text(s, x + 0.22, y + 0.95, 2.5, 0.45, h, size=15, bold=True)
-    text(s, x + 0.22, y + 1.38, 2.5, 0.9, b, size=13, color=MUTED)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "Status: G1, G4, G6 implemented and measured; G2 and G3 measured (own students still to be verified); G5 and G7 "
-    "implemented with tests; G8 implemented. The research contribution is G3 plus the measured trust analysis (G1, "
-    "G4); the rest is engineering integration.")
+    x, y = 0.6 + c * 3.08, 1.95 + r * 2.45
+    card(s, x, y, 2.9, 2.25)
+    text(s, x + 0.25, y + 0.18, 1.0, 0.45, g, size=20, bold=True, color=ACCENT)
+    text(s, x + 0.25, y + 0.68, 2.5, 0.7, h, size=16, bold=True)
+    text(s, x + 0.25, y + 1.38, 2.5, 0.85, b, size=13, color=GREY)
+notes(s, "G1 to G4 are technical gaps about reading and confidence; G5 to G8 are about trust, privacy and evidence. "
+         "The 1-in-4 figure is from Liu et al. 2024, whose confidence filter let 83% of grades through.")
 
-# ---------------------------------------------------------------------------------------------- 5 pipeline
-s = new()
-n = nxt()
-title(s, "How it works: ten stages from upload to final marks", "Reading and grading are separate, stored stages — every error can be traced")
-picture(s, "pipeline.png", 1.55, 1.65, h=5.25)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "Orange: our own handwriting model on our server. Teal: deterministic checks written in code. Blue: the AI grader, "
-    "which only ever sees typed text. Violet: the teacher, who makes every final decision.")
+# ============================================================================================ 6 proposed solution
+s = new("Proposed solution", "Ten stages from upload to final marks; reading and grading are separate, stored stages")
+picture(s, "pipeline_titles_simple.png", 1.65, 1.8, h=5.0)
+notes(s, "Blue: our own handwriting model on our server. Grey: checks written in code, and the AI grader, which only "
+         "ever sees typed text. Navy: the teacher, who makes every final decision. Because every stage is stored, an "
+         "error can be traced to reading or to grading.")
 
-# ---------------------------------------------------------------------------------------------- 6 teacher journey
-s = new()
-n = nxt()
-title(s, "What the teacher does", "The functional workflow in the application")
-steps = [("Create assessment", "Upload question paper + answer key; AI drafts questions, marks and rubric; teacher checks and saves"),
+# ============================================================================================ 7 teacher workflow
+s = new("What the teacher does", "The workflow in the application")
+steps = [("Create assessment", "Questions, marks and rubric; AI can draft them from the question paper, teacher checks"),
          ("Upload papers", "Many PDFs or photos at once; checked, de-duplicated, stored privately"),
          ("Automatic processing", "Lines found and read on our server; answers located; graded against the rubric"),
-         ("Review inbox", "Answers sorted Required → Recommended → Routine, with plain-language reasons"),
-         ("Side-by-side review", "Scan with read lines outlined beside suggested marks and verified quotes; approve, edit or reject"),
+         ("Review inbox", "Answers sorted Required → Recommended → Routine, with reasons"),
+         ("Side-by-side review", "Scan beside suggested marks and verified quotes; approve, edit or reject"),
          ("Final results", "Only teacher-approved marks; audit trail; CSV export")]
 for i, (h, b) in enumerate(steps):
-    x = 0.6 + i * 2.06
-    card(s, x, 2.0, 1.9, 4.1, fill=LIGHT)
-    circle(s, x + 0.65, 2.25, 0.6, str(i + 1), fill=INDIGO if i < 5 else TEAL)
-    text(s, x + 0.12, 3.05, 1.66, 0.8, h, size=15, bold=True, align=PP_ALIGN.CENTER)
-    text(s, x + 0.12, 3.85, 1.66, 2.4, b, size=13, color=MUTED)
-text(s, 0.6, 6.45, 12.1, 0.45, [[("Teacher text correction: ", {"bold": True}),
-                                 ("if a line was misread, the teacher types the right text; only that question is "
-                                  "re-graded and the machine reading is kept for the audit.", {})]], size=13, color=INK)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "The AI never finalises anything. Even Routine answers wait for the teacher; bulk approval exists only for Routine "
-    "items and is itself an audited action.")
+    x = 0.6 + i * 2.05
+    rect(s, x, 1.95, 1.9, 3.95, fill=LIGHT)
+    num(s, x + 0.65, 2.2, 0.6, str(i + 1), fill=NAVY if i >= 4 else ACCENT)
+    text(s, x + 0.12, 3.0, 1.66, 0.8, h, size=16, bold=True, align=PP_ALIGN.CENTER)
+    text(s, x + 0.15, 3.85, 1.6, 2.6, b, size=13.5, color=GREY, align=PP_ALIGN.CENTER)
+notes(s, "The AI never finalises anything. Even Routine answers wait for the teacher. If a line was misread, the "
+         "teacher can type the right text; only that question is re-graded and the machine reading is kept for "
+         "the audit.")
 
-# ---------------------------------------------------------------------------------------------- 7 architecture
-s = new()
-n = nxt()
-title(s, "Architecture", "A MERN modular monolith, a background worker, and our own handwriting service")
-picture(s, "architecture.png", 0.6, 1.7, w=8.1)
-bl = [[("MongoDB job queue: ", {"bold": True}), ("atomic claim, 5-min lease, retries; survives restarts", {})],
-      [("Idempotent stages: ", {"bold": True}), ("a stored reading is reused on retry; decided marks never overwritten", {})],
-      [("Replaceable AI provider: ", {"bold": True}), ("one interface; Gemini today, a labelled mock for development", {})],
-      [("Security: ", {"bold": True}), ("bcrypt, httpOnly JWT cookie, CSRF header, owner checks on every query", {})]]
-bullets(s, 8.95, 1.85, 3.8, 4.9, bl, size=14, gap=10)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "Why a separate Python service? Training and running a transformer model needs PyTorch. Keeping it as a small "
-    "private service lets the application itself stay MERN.")
+# ============================================================================================ 8 architecture
+s = new("System architecture", "A MERN application, a background worker, and our own handwriting service")
+picture(s, "architecture_simple.png", 0.6, 1.85, w=8.2)
+bullets(s, 9.05, 1.95, 3.7, 4.9, [
+    [("Job queue in MongoDB: ", {"bold": True}), ("retries, and survives restarts", {})],
+    [("No duplicate work: ", {"bold": True}), ("a stored reading is reused; decided marks never overwritten", {})],
+    [("Replaceable AI provider: ", {"bold": True}), ("one interface; Gemini today", {})],
+    [("Security: ", {"bold": True}), ("hashed passwords, secure session cookie, owner checks on every request", {})]],
+        size=14, gap=12)
+notes(s, "Why a separate Python service? Training and running a transformer model needs PyTorch. Keeping it as a "
+         "small private service lets the application itself stay MERN. Student scans go only to our own service; "
+         "Gemini receives typed text and the rubric.")
 
-# ---------------------------------------------------------------------------------------------- 8 tech stack
-s = new()
-n = nxt()
-title(s, "Technology stack", "Chosen for the MERN requirement, privacy and a five-day build")
-stack = [("Frontend", "React 19 · Vite 8 · TypeScript · Tailwind CSS 4 · TanStack Query · React Router · react-pdf", INDIGO),
-         ("Backend", "Node.js · Express 5 · TypeScript · zod 4 shared contracts · Multer uploads · Helmet", INDIGO),
-         ("Database", "MongoDB + Mongoose 9: data, job queue and optional GridFS file storage", INDIGO),
-         ("Handwriting AI", "Python · PyTorch · Hugging Face TrOCR · FastAPI · OpenCV · RapidOCR (ONNX) · PyMuPDF", ORANGE),
-         ("Grading AI", "Google Gemini (3.5 Flash-Lite, 3.8 Flash fallback) via a replaceable provider interface", ORANGE),
-         ("Quality & ops", "Vitest · Supertest · in-memory MongoDB · Testing Library · pytest · Docker Compose · Colab T4 for training", TEAL)]
-for i, (h, b, c) in enumerate(stack):
-    r, col = divmod(i, 2)
-    x, y = 0.6 + col * 6.15, 1.85 + r * 1.65
-    card(s, x, y, 5.95, 1.45, fill=LIGHT)
-    tag = card(s, x + 0.2, y + 0.22, 1.75, 0.45, fill=c, radius=0.3)
-    tag.text_frame.text = ""
-    p = tag.text_frame.paragraphs[0]
-    p.alignment = PP_ALIGN.CENTER
-    r_ = p.add_run()
-    r_.text = h
-    r_.font.size, r_.font.bold, r_.font.color.rgb, r_.font.name = Pt(13), True, WHITE, FONT
-    text(s, x + 2.15, y + 0.18, 3.65, 1.15, b, size=13.5, color=INK)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "No Redis, Kafka or Kubernetes: a MongoDB-backed job queue is enough at this scale and survives restarts. "
-    "Training ran on the free Colab T4 GPU with public data only.")
+# ============================================================================================ 9 tech stack
+s = new("Technology stack")
+stack = [("Frontend", "React + TypeScript"),
+         ("Backend", "Node.js + Express"),
+         ("Database", "MongoDB"),
+         ("Handwriting AI", "PyTorch + TrOCR (Hugging Face)"),
+         ("Grading AI", "Google Gemini"),
+         ("Model training", "Google Colab (T4 GPU)")]
+for i, (h, b) in enumerate(stack):
+    r, c = divmod(i, 3)
+    x, y = 0.6 + c * 4.1, 1.75 + r * 2.5
+    card(s, x, y, 3.93, 2.2, fill=TINT if i in (3, 4) else LIGHT)
+    text(s, x + 0.35, y + 0.4, 3.4, 0.4, h.upper(), size=13, bold=True, color=ACCENT)
+    text(s, x + 0.35, y + 0.9, 3.4, 1.1, b, size=22, bold=True)
+notes(s, "Only the main technologies. The application is MERN; the handwriting model runs as a small Python service "
+         "because PyTorch is needed. Training used the free Colab GPU with public data only.")
 
-# ---------------------------------------------------------------------------------------------- 9 core research
-s = new()
-n = nxt()
-title(s, "Core research: our own handwriting recogniser", "TrOCR fine-tuned on phone photos, made robust with WiSE-FT, run as a cascade")
-blocks = [("1", "TrOCR", "A transformer: an image encoder reads the line image in patches; a text decoder writes the text. Small (62 M) and base (334 M) models."),
-          ("2", "Fine-tuning on GNHK", "5,401 phone-photo handwriting lines, 8 epochs on a free T4. Error on GNHK fell from 36.1% to 14.2% (small)."),
-          ("3", "WiSE-FT", "Fine-tuning hurt on unseen writers. Mixing the weights fixes it with no extra training:"),
-          ("4", "Cascade + calibration", "Small model reads every line; base re-reads lines with calibrated confidence below 0.8. Base accuracy, about two-thirds of its cost.")]
-for i, (k, h, b) in enumerate(blocks):
+# ============================================================================================ 10 recogniser
+s = new("Core research: our own handwriting recogniser", "TrOCR fine-tuned on phone photos, made robust with WiSE-FT, run as a cascade")
+blocks = [("TrOCR", "A transformer: an image encoder reads the line image; a text decoder writes the text. Small (62 M) and base (334 M) models."),
+          ("Fine-tuning on GNHK", "5,401 phone-photo handwriting lines, 8 epochs on a free T4 GPU."),
+          ("WiSE-FT", "Fine-tuning hurt on unseen writers. Averaging the weights fixes it with no extra training:"),
+          ("Cascade + calibration", "The small model reads every line; the base model re-reads lines with calibrated confidence below 0.8.")]
+for i, (h, b) in enumerate(blocks):
     x = 0.6 + i * 3.08
-    card(s, x, 1.85, 2.88, 4.6, fill=ORANGE_T if i == 2 else LIGHT)
-    circle(s, x + 0.22, 2.07, 0.6, k, fill=ORANGE)
-    text(s, x + 0.22, 2.85, 2.5, 0.5, h, size=17, bold=True)
-    text(s, x + 0.22, 3.4, 2.5, 2.2, b, size=13.5, color=MUTED)
-text(s, 6.82, 4.75, 2.75, 1.3, [[("θ = (1 − α)·θ", {}), ("pre", {"size": 11}), (" + α·θ", {}), ("ft", {"size": 11})],
-                               [("α = 0.75, chosen on validation only", {"size": 12, "color": MUTED})]],
-     size=15, color=INK, bold=False)
-text(s, 0.6, 6.55, 12.1, 0.4, "Datasets: GNHK (CC BY 4.0) for training and test; CVL for 283 writers never used anywhere else.",
-     size=12, color=MUTED)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "Why our own model: student handwriting stays on our server, reading accuracy can be measured line by line, and "
-    "the model does not silently correct student spelling the way a vision language model might.")
+    card(s, x, 1.95, 2.9, 4.55, fill=TINT if i == 2 else LIGHT)
+    num(s, x + 0.28, 2.18, 0.55, str(i + 1))
+    text(s, x + 0.28, 2.9, 2.45, 0.5, h, size=18, bold=True)
+    text(s, x + 0.28, 3.45, 2.45, 2.0, b, size=14, color=GREY)
+text(s, 6.92, 5.05, 2.55, 1.3, [[("θ = (1 − α)·θ", {}), ("pre", {"size": 11}), (" + α·θ", {}), ("ft", {"size": 11})],
+                               [("α = 0.75, chosen on validation data", {"size": 12, "color": GREY, "bold": False})]],
+     size=16, color=NAVY, bold=True)
+notes(s, "Why our own model: student handwriting stays on our server, reading accuracy can be measured line by line, "
+         "and the model does not silently correct student spelling. θ_pre are the pretrained weights, θ_ft the "
+         "fine-tuned weights. Datasets: GNHK (CC BY 4.0) for training and test; CVL for 283 writers never used in "
+         "training or model choice. The cascade gives base-model accuracy at about two-thirds of its cost.")
 
-# ---------------------------------------------------------------------------------------------- 10 results chart
-s = new()
-n = nxt()
-title(s, "Results: reading accuracy on held-out tests", "Character error rate — lower is better")
+# ============================================================================================ 11 results chart
+s = new("Results: reading accuracy on held-out tests", "Character error rate (CER): lower is better")
 cd = CategoryChartData()
-cats = ["Pretrained small", "Pretrained base", "Fine-tuned small", "Fine-tuned base", "WiSE-FT small", "WiSE-FT base",
-        "Deployed cascade"]
-cd.categories = cats
+cd.categories = ["Pretrained small", "Pretrained base", "Fine-tuned small", "Fine-tuned base", "WiSE-FT small",
+                 "WiSE-FT base", "Deployed cascade"]
 cd.add_series("GNHK test (phone photos)", (36.1, 31.8, 14.2, 13.2, 14.1, 12.1, 11.9))
 cd.add_series("CVL test (283 unseen writers)", (7.8, 6.6, 12.7, 11.0, 9.6, 7.9, 8.1))
-gf = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.6), Inches(1.7), Inches(8.4), Inches(5.2), cd)
-ch = gf.chart
+ch = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.6), Inches(1.8), Inches(8.5), Inches(5.05), cd).chart
 ch.has_legend = True
 ch.legend.position = XL_LEGEND_POSITION.TOP
 ch.legend.include_in_layout = False
 ch.legend.font.size = Pt(12)
-ch.legend.font.color.rgb = INK
-for ser, col in zip(ch.plots[0].series, (BLUE, ORANGE)):
+ch.legend.font.color.rgb = NAVY
+for ser, col in zip(ch.plots[0].series, (NAVY, ACCENT)):
     ser.format.fill.solid()
     ser.format.fill.fore_color.rgb = col
 ch.plots[0].gap_width = 60
@@ -396,217 +360,114 @@ dl.number_format = '0.0"%"'
 dl.number_format_is_linked = False
 dl.position = XL_LABEL_POSITION.OUTSIDE_END
 dl.font.size = Pt(10)
-dl.font.color.rgb = INK
+dl.font.color.rgb = NAVY
 va = ch.value_axis
 va.maximum_scale = 40
 va.has_major_gridlines = True
-va.major_gridlines.format.line.color.rgb = RGBColor(0xE6, 0xE6, 0xE6)
+va.major_gridlines.format.line.color.rgb = RGBColor(0xE6, 0xE8, 0xEC)
 va.tick_labels.font.size = Pt(11)
-va.tick_labels.font.color.rgb = MUTED
+va.tick_labels.font.color.rgb = GREY
 va.format.line.fill.background()
 ca = ch.category_axis
 ca.tick_labels.font.size = Pt(11)
-ca.tick_labels.font.color.rgb = INK
-ca.format.line.color.rgb = RGBColor(0xBD, 0xBD, 0xBD)
-card(s, 9.3, 1.85, 3.45, 2.3, fill=TEAL_T)
-text(s, 9.5, 1.95, 3.1, 0.8, [[("11.9%", {"bold": True, "size": 40, "color": TEAL})]])
-text(s, 9.5, 2.85, 3.1, 1.2, "deployed cascade on GNHK test, down from 36.1% for the off-the-shelf model", size=13, color=INK)
-card(s, 9.3, 4.35, 3.45, 2.3, fill=ORANGE_T)
-text(s, 9.5, 4.45, 3.1, 0.8, [[("8.1%", {"bold": True, "size": 40, "color": ORANGE})]])
-text(s, 9.5, 5.35, 3.1, 1.2, "on 283 unseen CVL writers; plain fine-tuning had made it worse (12.7% / 11.0%)",
-     size=13, color=INK)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "GNHK test: 1,906 lines, strict CER. CVL test: 566 lines from 283 writers, content CER. Every model choice was made "
-    "on validation data; each test set was run once.")
+ca.tick_labels.font.color.rgb = NAVY
+ca.format.line.color.rgb = RULE
+for i, (big, lab) in enumerate([("11.9%", "deployed cascade on GNHK test, down from 36.1% for the off-the-shelf model"),
+                                ("8.1%", "on 283 unseen CVL writers; plain fine-tuning had made it worse (12.7% / 11.0%)")]):
+    y = 1.95 + i * 2.45
+    card(s, 9.4, y, 3.33, 2.2, fill=TINT if i == 0 else LIGHT)
+    text(s, 9.65, y + 0.15, 3.0, 0.8, [[(big, {"bold": True, "size": 40, "color": ACCENT if i == 0 else NAVY})]])
+    text(s, 9.65, y + 1.0, 2.95, 1.15, lab, size=13.5, color=GREY)
+notes(s, "GNHK test: 1,906 lines, strict CER. CVL test: 566 lines from 283 writers, content CER. Every model choice "
+         "was made on validation data; each test set was run once.")
 
-# ---------------------------------------------------------------------------------------------- 11 WiSE-FT insight
-s = new()
-n = nxt()
-title(s, "Key finding: fine-tuning over-specialises — WiSE-FT fixes it", "Our research contribution (gap G3)")
-picture(s, "wise_path.png", 0.6, 1.7, h=5.1)
-bl = [[("Fine-tuning ", {"bold": True}), ("cut GNHK error by about 22 points but made both models significantly worse on unseen writers (+4.9 and +4.3 points).", {})],
-      [("WiSE-FT ", {"bold": True}), ("(weight averaging, no extra training) removes most of that loss: CVL −3.0 points [−3.5, −2.6] for base.", {})],
-      [("No in-domain cost: ", {"bold": True}), ("GNHK also improved, −1.05 points [−1.45, −0.71].", {})],
-      [("Honest limit: ", {"bold": True}), ("one training seed; repeats deferred.", {})]]
-bullets(s, 8.85, 1.85, 3.9, 5.0, bl, size=14, gap=10)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "The WiSE-FT paper only tested image classifiers and named language tasks as future work. We measured it on an "
-    "encoder-decoder handwriting model, with 95% bootstrap confidence intervals over writers.")
+# ============================================================================================ 12 WiSE-FT
+s = new("Key finding: fine-tuning over-specialises, WiSE-FT fixes it", "Our main research result")
+picture(s, "wise_path_simple.png", 0.6, 1.8, h=5.05)
+bullets(s, 8.85, 1.95, 3.9, 4.9, [
+    [("Fine-tuning ", {"bold": True}), ("cut GNHK error by 19–22 points but made both models worse on unseen writers.", {})],
+    [("WiSE-FT ", {"bold": True}), ("(weight averaging, no extra training) removes most of that loss: −3.0 CER points for base [−3.5, −2.6].", {})],
+    [("No cost on GNHK: ", {"bold": True}), ("it also improved, −1.05 points [−1.45, −0.71].", {})]],
+        size=15, gap=14)
+notes(s, "The WiSE-FT paper tested only image classifiers. We measured it on an encoder-decoder handwriting model, "
+         "with 95% bootstrap confidence intervals over writers. The result is from one training seed.")
 
-# ---------------------------------------------------------------------------------------------- 12 trust
-s = new()
-n = nxt()
-title(s, "Can the teacher trust what is not flagged?", "Measured on held-out lines and AI evidence")
-stats = [("2.2%", "of unflagged GNHK lines are badly wrong (0.8% on unseen CVL writers)", TEAL),
-         (">90%", "of badly wrong lines are flagged for the teacher (90.5% / 93.5%)", TEAL),
-         ("37 / 37", "AI evidence quotes verified against the answer, in English, Hindi, Marathi and Gujarati", INDIGO),
-         ("43%", "of full-page error comes from finding the lines, not reading them (16.8% vs 9.6% CER)", ORANGE)]
-for i, (big, lab, c) in enumerate(stats):
-    r, col = divmod(i, 2)
-    x, y = 0.6 + col * 6.15, 1.85 + r * 2.35
-    card(s, x, y, 5.95, 2.15, fill=LIGHT)
-    text(s, x + 0.3, y + 0.25, 2.4, 1.2, [[(big, {"bold": True, "size": 44, "color": c})]], anchor=MSO_ANCHOR.MIDDLE)
-    text(s, x + 2.7, y + 0.35, 3.05, 1.5, lab, size=15, color=INK, anchor=MSO_ANCHOR.MIDDLE)
-text(s, 0.6, 6.55, 12.1, 0.45, [[("Honest caveat: ", {"bold": True}),
-                                 ("calibration fitted on GNHK is over-confident on CVL (ECE 0.066 vs 0.213), so the app "
-                                  "shows confidence as a guide, not a probability.", {})]], size=13)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "Badly wrong means a line character error rate above 30%. Marks that rest on a doubtful line always go to Required "
-    "review, even when two grading runs agree.")
+# ============================================================================================ 13 gaps -> solutions
+s = new("Research gaps and our solutions")
+table(s, 0.6, 1.5, 12.13, [0.75, 3.35, 8.03], ["", "Research gap", "What we built"], [
+    ["G1", "Reading and judging mixed", "Reading and grading are separate, stored stages; page error split into line finding and reading"],
+    ["G2", "Clean benchmarks only", "Tested on phone photos, 283 unseen writers and full pages"],
+    ["G3", "Robust fine-tuning untested for text", "WiSE-FT applied to handwriting: −3.0 CER points on unseen writers"],
+    ["G4", "Untrustworthy confidence", "Calibrated line confidence (error 0.217 → 0.033); doubtful lines go to the teacher"],
+    ["G5", "Teacher authority optional", "No mark is final without the teacher; every action recorded in an audit log"],
+    ["G6", "Explanations unchecked", "Every quoted piece of evidence is checked against the student's answer"],
+    ["G7", "Data leaves the institution", "Our own recogniser on our own server; only typed text goes to the AI grader"],
+    ["G8", "Weak evaluation", "Choices made on validation data; test sets run once; confidence intervals reported"]],
+      row_h=0.6, size=14)
+notes(s, "G4 numbers: expected calibration error of the deployed model on GNHK test, before and after calibration; "
+         "the flag catches 90.5% of badly wrong GNHK lines (93.5% on CVL). G6: 37 of 37 evidence quotes were found "
+         "verbatim in the answers tested. G1, G2, G3, G4 and G6 are measured; G5, G7 and G8 are built into the "
+         "application and covered by automated tests.")
 
-# ---------------------------------------------------------------------------------------------- 13 speed
-s = new()
-n = nxt()
-title(s, "What we optimised: speed", "Reading 15 papers in under 5 minutes — measured, then projected")
-cd = CategoryChartData()
-cd.categories = ["Laptop CPU", "T4 GPU fp32", "T4 GPU fp16", "T4 fp16, threshold 0.6"]
-cd.add_series("Lines per second", (0.41, 8.9, 24.9, 33.0))
-gf = s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, Inches(0.6), Inches(1.75), Inches(6.6), Inches(3.6), cd)
-ch = gf.chart
-ch.has_legend = False
-ch.has_title = True
-ch.chart_title.text_frame.text = "Lines read per second (GNHK test, 1,906 lines)"
-ch.chart_title.text_frame.paragraphs[0].runs[0].font.size = Pt(13)
-ch.chart_title.text_frame.paragraphs[0].runs[0].font.bold = True
-ch.chart_title.text_frame.paragraphs[0].runs[0].font.color.rgb = INK
-pl = ch.plots[0]
-pl.gap_width = 50
-ser = pl.series[0]
-ser.format.fill.solid()
-ser.format.fill.fore_color.rgb = BLUE
-pl.has_data_labels = True
-pl.data_labels.number_format = "0.0#"
-pl.data_labels.number_format_is_linked = False
-pl.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
-pl.data_labels.font.size = Pt(11)
-pl.data_labels.font.color.rgb = INK
-ch.category_axis.reverse_order = True
-ch.category_axis.tick_labels.font.size = Pt(11)
-ch.category_axis.tick_labels.font.color.rgb = INK
-ch.value_axis.tick_labels.font.size = Pt(10)
-ch.value_axis.tick_labels.font.color.rgb = MUTED
-ch.value_axis.maximum_scale = 40
-ch.value_axis.major_gridlines.format.line.color.rgb = RGBColor(0xE6, 0xE6, 0xE6)
-text(s, 0.6, 5.45, 6.6, 1.4, [[("Same accuracy: ", {"bold": True}), ("fp32 GPU output identical to the laptop on all 1,906 lines; "
-                                                                        "fp16 CER 11.89% vs 11.94%. Threshold 0.6 tested on a real paper: only 5% faster, 7 of 77 lines changed, so 0.8 stays.", {})]],
-     size=13, color=MUTED)
-opt = [("60×", "faster reading on a free T4 GPU in half precision than on the laptop CPU"),
-       ("2.0×", "faster line finding with 4 parallel processes (4.06 → 2.05 s/page), identical lines"),
-       ("2×", "faster grading: a paper's AI calls sent together (30.5 → 14.4 s), identical marks")]
-for i, (big, lab) in enumerate(opt):
-    y = 1.75 + i * 1.12
-    card(s, 7.5, y, 5.25, 0.98, fill=LIGHT)
-    text(s, 7.65, y + 0.12, 1.45, 0.75, [[(big, {"bold": True, "size": 26, "color": INDIGO})]], anchor=MSO_ANCHOR.MIDDLE)
-    text(s, 9.1, y + 0.1, 3.55, 0.8, lab, size=13, color=INK, anchor=MSO_ANCHOR.MIDDLE)
-card(s, 7.5, 5.2, 5.25, 1.3, fill=ORANGE_T)
-text(s, 7.7, 5.3, 4.95, 1.15, [[("15 papers in 5 min? ", {"bold": True}), ("Not on a laptop CPU (≈ 4.8 h). On one T4 GPU: "
-                                 "≈ 2–2.5 min for 4-page papers, ≈ 7.5 min for 14-page papers (estimates).", {})]],
-     size=13, color=INK)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "Measured: laptop 37.8 minutes for two real 14-15 page papers. On a Colab T4 with public GNHK data, 60 full pages in "
-    "355.6 s; after reading moves to the GPU, finding lines on the CPU becomes the bottleneck. The 15-paper numbers are "
-    "projections from these measured rates, not an end-to-end run on a GPU host. Also fixed: a 300 s timeout made long "
-    "papers restart (72 min, 3 attempts); now one attempt. HTR_DETECTOR_GPU=1 moves line finding to the GPU too "
-    "(4.46 to 1.65 s per page on Colab, identical lines).")
+# ============================================================================================ 14 applications
+s = new("Applications")
+apps = [("Schools and colleges", "First-pass marking of handwritten unit tests, internal exams and assignments"),
+        ("University exam cells", "Helps examiners through large semester batches; each mark still approved by the examiner"),
+        ("Re-evaluation", "Scan, marks, quoted evidence and audit trail side by side make re-checks fast and transparent"),
+        ("Coaching and mock tests", "Quicker, criterion-level feedback on practice papers"),
+        ("Privacy-sensitive institutions", "Handwriting is read on the institution's own server; scans never leave it"),
+        ("Digitised answer scripts", "Searchable transcriptions linked to the page and line they came from")]
+for i, (h, b) in enumerate(apps):
+    r, c = divmod(i, 3)
+    x, y = 0.6 + c * 4.1, 1.7 + r * 2.5
+    card(s, x, y, 3.93, 2.1)
+    text(s, x + 0.35, y + 0.3, 3.4, 0.5, h, size=18, bold=True)
+    text(s, x + 0.35, y + 0.9, 3.4, 1.4, b, size=14.5, color=GREY)
+notes(s, "These are intended uses of the system as built; none of them has been trialled in an institution yet.")
 
-# ---------------------------------------------------------------------------------------------- 14 phases
-s = new()
-n = nxt()
-title(s, "How we built it: five phases", "November–December 2026")
-ph = [("1", "Research & foundation", "Literature review (24 papers checked, 16 Nov); architecture; shared contracts; MERN skeleton; auth; rubric model"),
-      ("2", "Document pipeline & feasibility", "Secure upload, private storage, PDF viewer, job queue; Gemini-vision baseline; dataset audit; decision to build our own recogniser (18 Nov)"),
-      ("3", "Own HTR model + AI grading", "Training on Colab T4; segmentation; calibration; unseen-writer test; WiSE-FT cascade (19 Nov); rubric grading with checks; review routing"),
-      ("4", "Teacher review & workflow", "Review inbox and side-by-side workspace; approve / edit / reject; audit; CSV; annotation workspace; assessment import (20 Nov)"),
-      ("5", "Evaluation & optimisation", "Held-out results; literature survey (4 Dec); answer location; text correction; multilingual handling; GPU speed sprint (5 Dec)")]
-for i, (k, h, b) in enumerate(ph):
-    x = 0.6 + i * 2.47
-    circle(s, x + 0.85, 1.9, 0.62, k, fill=[INDIGO, MUTED, ORANGE, BLUE, TEAL][i])
-    if i < 4:
-        ln = s.shapes.add_connector(1, Inches(x + 1.55), Inches(2.21), Inches(x + 2.47 + 0.77), Inches(2.21))
-        ln.line.color.rgb = SOFT
-        ln.line.width = Pt(2)
-    card(s, x, 2.8, 2.32, 3.7, fill=LIGHT)
-    text(s, x + 0.15, 2.95, 2.02, 0.85, h, size=16, bold=True)
-    text(s, x + 0.15, 3.8, 2.02, 2.65, b, size=13.5, color=MUTED)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "Rules we followed throughout: choose on validation, test once; build in small increments with automated tests; "
-    "free resources only, with public data for any cloud GPU work; keep records of every experiment and decision.")
+# ============================================================================================ 15 future work
+s = new("Future work")
+fw = [("Our own students' handwriting", "Verify a sample of lines per writer, measure accuracy, then fine-tune on it"),
+      ("Teacher agreement study", "Compare AI suggestions with teacher marks; tune review thresholds on real decisions"),
+      ("Online deployment on a GPU", "Reading measured 60× faster on a T4 GPU than on a laptop CPU"),
+      ("Better line finding", "The largest remaining source of full-page reading error"),
+      ("Indian-language handwriting", "Extend the recogniser to Hindi and Marathi scripts"),
+      ("Repeat the WiSE-FT study", "More training seeds to confirm the result")]
+for i, (h, b) in enumerate(fw):
+    r, c = divmod(i, 2)
+    x, y = 0.6 + c * 6.15, 1.55 + r * 1.75
+    card(s, x, y, 5.98, 1.55)
+    num(s, x + 0.3, y + 0.47, 0.6, str(i + 1))
+    text(s, x + 1.15, y + 0.2, 4.65, 0.45, h, size=17, bold=True)
+    text(s, x + 1.15, y + 0.68, 4.65, 0.8, b, size=14, color=GREY)
+notes(s, "The 60× figure is measured on GNHK test lines: 0.41 lines per second on the laptop CPU vs 24.9 on a T4 in "
+         "half precision. Line finding accounts for about 43% of full-page error (16.8% vs 9.6% CER).")
 
-# ---------------------------------------------------------------------------------------------- 15 testing
-s = new()
-n = nxt()
-title(s, "Testing and evaluation", "Automated tests all passing on 5 December 2026")
-tests = [("94", "server tests", "API integration with in-memory MongoDB: auth, ownership, uploads, decisions, audit, CSV, pipeline, routing"),
-         ("56", "client tests", "Rubric editor, review panels, answer-text editor, formatting and queries"),
-         ("29", "handwriting tests", "Data, metrics, geometry, segmentation, calibration and speed settings")]
-for i, (big, lab, b) in enumerate(tests):
-    x = 0.6 + i * 4.1
-    card(s, x, 1.85, 3.9, 2.45, fill=INDIGO_T)
-    text(s, x + 0.25, 1.95, 1.6, 1.0, [[(big, {"bold": True, "size": 48, "color": INDIGO})]])
-    text(s, x + 1.85, 2.25, 1.95, 0.5, lab, size=15, bold=True)
-    text(s, x + 0.25, 3.05, 3.45, 1.2, b, size=13, color=MUTED)
-ev = [[("Metrics: ", {"bold": True}), ("character and word error rate, misspellings kept, AUROC and calibration error, seconds per line", {})],
-      [("Rigour: ", {"bold": True}), ("validation-only choices, test sets run once, 95% bootstrap intervals over writers or pages", {})],
-      [("Realism: ", {"bold": True}), ("unseen-writer test set, full pages including line finding, real papers through the app", {})],
-      [("Reproducible: ", {"bold": True}), ("benchmark scripts; model version, prompt and temperature stored with every grading run", {})]]
-bullets(s, 0.6, 4.6, 12.1, 2.3, ev, size=14, gap=6)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = "Plus a clean TypeScript type check across all three workspaces."
-
-# ---------------------------------------------------------------------------------------------- 16 limitations
-s = new()
-n = nxt()
-title(s, "Limitations and next steps", "What is not proven yet — stated honestly")
-card(s, 0.6, 1.85, 5.95, 4.95, fill=ORANGE_T)
-text(s, 0.85, 2.0, 5.5, 0.5, "Limitations", size=18, bold=True, color=ORANGE)
-bullets(s, 0.85, 2.55, 5.5, 4.2, [
-    "No accuracy number yet on our own students: 5,497 lines loaded, none verified",
-    "No grading-agreement study against teachers",
-    "Line finding still causes about 43% of page error",
-    "Calibration does not transfer between handwriting sources",
-    "WiSE-FT result from one training seed",
-    "Speed target needs a GPU host; not deployed online yet"], size=14, gap=7)
-card(s, 6.8, 1.85, 5.95, 4.95, fill=TEAL_T)
-text(s, 7.05, 2.0, 5.5, 0.5, "Next steps", size=18, bold=True, color=TEAL)
-bullets(s, 7.05, 2.55, 5.5, 4.2, [
-    "Verify 30–50 lines per student writer → first real CER; then fine-tune on them",
-    "Re-calibrate confidence and review thresholds on real teacher decisions",
-    "Line finding on GPU too: 4.46 → 1.65 s/page, same lines (measured on Colab)",
-    "Agreement study with teachers; WiSE-FT seed repeats",
-    "Deploy htr-service on a GPU machine with the new fp16 settings",
-    "Handwriting recognition for Indic scripts"], size=14, gap=7)
-footer(s, n)
-s.notes_slide.notes_text_frame.text = (
-    "We do not claim that the AI marks more accurately or more fairly than a teacher. Owner decisions still open: "
-    "grading questions per AI call (1 or 6). The cascade threshold was tested on a real paper and stays at 0.8.")
-
-# ---------------------------------------------------------------------------------------------- 17 conclusion
-s = new(dark=True)
-n = nxt()
-title(s, "What GradeWise AI contributes", dark=True)
-concl = [("Research", "WiSE-FT measured on a handwriting recogniser: it recovers most of the accuracy fine-tuning loses on unseen writers."),
-         ("Measured trust", "How much page error is line finding vs reading, how rarely unflagged lines are wrong, and that calibration does not transfer."),
-         ("A working system", "Reading measured, confidence calibrated, evidence checked, scans kept local — and no mark final without the teacher.")]
+# ============================================================================================ 16 conclusion
+s = new("Conclusion")
+concl = [("Research", "WiSE-FT measured on a handwriting recogniser: it recovers most of the accuracy plain fine-tuning loses on unseen writers."),
+         ("Measured trust", "We measured where page errors come from and how rarely unflagged lines are badly wrong, so doubtful cases reach the teacher."),
+         ("A working system", "A complete MERN application: from uploaded scans to teacher-approved marks, audit trail and CSV export.")]
 for i, (h, b) in enumerate(concl):
     x = 0.6 + i * 4.1
-    card(s, x, 1.75, 3.9, 3.6, fill=RGBColor(0x22, 0x29, 0x4A))
-    circle(s, x + 0.3, 2.0, 0.6, str(i + 1), fill=RGBColor(0x7C, 0x7C, 0xF0))
-    text(s, x + 0.3, 2.8, 3.3, 0.5, h, size=19, bold=True, color=WHITE)
-    text(s, x + 0.3, 3.35, 3.3, 1.9, b, size=14.5, color=SOFT)
-text(s, 0.6, 5.75, 12.1, 0.8, [[("AI suggests.  ", {"bold": True, "color": WHITE}),
-                                ("The teacher decides.", {"bold": True, "color": RGBColor(0x9D, 0x9C, 0xF8)})]],
-     size=30, align=PP_ALIGN.CENTER)
-text(s, 0.6, 6.55, 12.1, 0.4, "Thank you — questions welcome", size=15, color=SOFT, align=PP_ALIGN.CENTER)
-s.notes_slide.notes_text_frame.text = (
-    "Close by separating the research contribution (WiSE-FT and the trust measurements) from the engineering "
-    "integration (the full teacher-in-the-loop application).")
+    card(s, x, 1.6, 3.93, 3.6)
+    num(s, x + 0.35, 1.9, 0.6, str(i + 1))
+    text(s, x + 0.35, 2.7, 3.35, 0.5, h, size=20, bold=True)
+    text(s, x + 0.35, 3.3, 3.35, 1.8, b, size=15, color=GREY)
+rect(s, 0.6, 5.5, 12.13, 1.2, fill=NAVY)
+text(s, 0.9, 5.5, 11.6, 1.2, "Teachers get evidence-backed mark suggestions and a review queue for doubtful cases, "
+     "while every final mark stays a human decision.", size=18, color=WHITE, bold=True, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER)
+notes(s, "Separate the research contribution (WiSE-FT and the trust measurements) from the engineering integration "
+         "(the full teacher-in-the-loop application). Unflagged lines badly wrong: 2.2% on GNHK, 0.8% on CVL.")
 
-prs.core_properties.title = "GradeWise AI — project presentation"
-prs.core_properties.author = "GradeWise AI project team"
+# ============================================================================================ 17 thank you
+s = new(dark=True)
+rect(s, 0, 0, 0.18, 7.5, fill=ACCENT)
+text(s, 0.6, 2.6, 12.1, 1.5, [[("Thank you", {"bold": True})]], size=60, color=WHITE, align=PP_ALIGN.CENTER,
+     anchor=MSO_ANCHOR.MIDDLE)
+rect(s, 6.27, 4.2, 0.8, 0.05, fill=ACCENT)
+
+prs.core_properties.title = PROJECT
+prs.core_properties.author = "Jaydeep Kamble, Sakshi Kore"
 prs.save(OUT)
 print("wrote", OUT, len(prs.slides), "slides")
